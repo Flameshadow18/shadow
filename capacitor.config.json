@@ -1,0 +1,9 @@
+{
+  "appId": "com.aistudio.culteetude.jwapp",
+  "appName": "Culte et Étude",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}

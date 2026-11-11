@@ -1,0 +1,6 @@
+{
+  "name": "Culte et Étude",
+  "description": "Application d'organisation du culte familial, de l'étude personnelle et du plan de lecture de la Bible pour couples.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "culte-et-etude",
+  "version": "1.0.0",
+  "description": "Application pour l'organisation du culte familial, de l'étude personnelle et du plan de lecture biblique pour les couples de Témoins de Jéhovah.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js",
+    "sync:android": "vite build && mkdir -p app/src/main/assets/public && cp -r dist/* app/src/main/assets/public/"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.1",
+    "@capacitor/cli": "^7.0.1",
+    "@capacitor/core": "^7.0.1",
+    "firebase": "^11.4.0",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.2.0"
+  }
+}
