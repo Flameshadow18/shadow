@@ -39,6 +39,15 @@ interface BibleReadingDao {
     @Query("UPDATE bible_readings SET isCompleted = :isCompleted, completedAt = :completedAt WHERE id = :id")
     suspend fun setCompleted(id: Int, isCompleted: Boolean, completedAt: Long?)
 
+    @Query("SELECT * FROM bible_readings ORDER BY dayIndex ASC")
+    suspend fun getAllReadingsOnce(): List<BibleReadingEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(readings: List<BibleReadingEntity>)
+
+    @Query("DELETE FROM bible_readings")
+    suspend fun clearAll()
+
     @Query("UPDATE bible_readings SET notes = :notes, notesUpdatedAt = :updatedAt WHERE id = :id")
     suspend fun updateNotes(id: Int, notes: String?, updatedAt: Long?)
 }

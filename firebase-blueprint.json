@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile including family composition, linked familyId, and field service pioneer profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching the document ID." },
+        "displayName": { "type": "string", "description": "Display name shown to the user and family." },
+        "email": { "type": "string", "description": "Private email address (PII, owner-only read)." },
+        "familyType": {
+          "type": "string",
+          "enum": ["single", "couple", "couple_with_children", "single_parent"],
+          "description": "Household structure used to tailor the Family Worship program."
+        },
+        "childrenCount": { "type": "integer", "description": "Number of children in the household (0..20)." },
+        "childrenAges": { "type": "array", "description": "List of children ages for age-tailored themes." },
+        "familyId": { "type": "string", "description": "Shared family ID if joined or created." },
+        "familyRole": { "type": "string", "enum": ["owner", "member", ""], "description": "Role within the family group." },
+        "serviceProfile": {
+          "type": "string",
+          "enum": ["publisher", "aux_15", "aux_30", "regular_50", "special_90", "special_100", "missionary_90", "missionary_100"],
+          "description": "Preaching profile determining monthly and annual hour goals."
+        },
+        "onboardingCompleted": { "type": "boolean", "description": "Whether initial family setup has been completed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "displayName", "familyType", "childrenCount", "childrenAges", "familyId", "familyRole", "serviceProfile", "onboardingCompleted", "createdAt", "updatedAt"]
+    },
+    "FamilyHousehold": {
+      "title": "FamilyHousehold",
+      "description": "Shared household coordinating Family Worship sessions exclusively among family members.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the family creator." },
+        "familyName": { "type": "string", "description": "Display name of the family." },
+        "familyType": { "type": "string", "enum": ["single", "couple", "couple_with_children", "single_parent"] },
+        "childrenCount": { "type": "integer" },
+        "childrenAges": { "type": "array" },
+        "members": { "type": "array", "description": "Bounded list (max 12) of family member UIDs." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "familyName", "familyType", "childrenCount", "childrenAges", "members", "createdAt", "updatedAt"]
+    },
+    "FamilySession": {
+      "title": "FamilySession",
+      "description": "Shared weekly Family Worship session synced across family members.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "memberUids": { "type": "array", "description": "Denormalized member UIDs for secure list queries." },
+        "monthIndex": { "type": "integer" },
+        "week": { "type": "integer" },
+        "monthName": { "type": "string" },
+        "mondayDateIso": { "type": "string" },
+        "mondayDateShortFr": { "type": "string" },
+        "objective": { "type": "string" },
+        "theme": { "type": "string" },
+        "references": { "type": "string" },
+        "chosenArticle": { "type": "string" },
+        "notes": { "type": "string" },
+        "isCompleted": { "type": "boolean" },
+        "isCustomTheme": { "type": "boolean" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "memberUids", "monthIndex", "week", "monthName", "mondayDateIso", "mondayDateShortFr", "objective", "theme", "references", "chosenArticle", "notes", "isCompleted", "isCustomTheme", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PersonalSession": {
+      "title": "PersonalSession",
+      "description": "Strictly private Individual Study session accessible only to the owning user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "monthIndex": { "type": "integer" },
+        "week": { "type": "integer" },
+        "monthName": { "type": "string" },
+        "mondayDateIso": { "type": "string" },
+        "mondayDateShortFr": { "type": "string" },
+        "objective": { "type": "string" },
+        "theme": { "type": "string" },
+        "references": { "type": "string" },
+        "chosenArticle": { "type": "string" },
+        "notes": { "type": "string" },
+        "isCompleted": { "type": "boolean" },
+        "isCustomTheme": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "monthIndex", "week", "monthName", "mondayDateIso", "mondayDateShortFr", "objective", "theme", "references", "chosenArticle", "notes", "isCompleted", "isCustomTheme", "createdAt", "updatedAt"]
+    },
+    "ServiceLog": {
+      "title": "ServiceLog",
+      "description": "Private preaching activity hour log for the Service tab.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateIso": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "yearKey": { "type": "string" },
+        "activityType": { "type": "string", "enum": ["Prédication", "CLH", "LDC", "Formation", "Autres"] },
+        "minutes": { "type": "integer" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dateIso", "monthKey", "yearKey", "activityType", "minutes", "note", "createdAt", "updatedAt"]
+    },
+    "ServiceMonthlyReport": {
+      "title": "ServiceMonthlyReport",
+      "description": "Monthly field service summary metadata per user, storing monthly Bible studies conducted.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "bibleStudiesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "monthKey", "bibleStudiesCount", "createdAt", "updatedAt"]
+    },
+    "CommunityTheme": {
+      "title": "CommunityTheme",
+      "description": "User-submitted study theme with material awaiting or approved by the administrator.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "title": { "type": "string" },
+        "references": { "type": "string" },
+        "material": { "type": "string" },
+        "category": { "type": "string" },
+        "targetAudience": {
+          "type": "string",
+          "enum": ["all", "couple", "couple_with_children", "single_parent", "single", "kids_under_6", "kids_6_11", "teens_12_plus"]
+        },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "title", "references", "material", "category", "targetAudience", "status", "reviewedBy", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Read-only marker granting moderator privileges to specific UIDs.",
+      "type": "object",
+      "properties": {
+        "grantedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile with family configuration and service pioneer tier."
+    },
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/FamilyHousehold" },
+      "description": "Household membership and configuration for shared Family Worship."
+    },
+    "/families/{familyId}/family_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/FamilySession" },
+      "description": "Shared Family Worship study sessions for all family members."
+    },
+    "/users/{userId}/personal_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/PersonalSession" },
+      "description": "Private Individual Study sessions strictly isolated to the owner."
+    },
+    "/users/{userId}/service_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ServiceLog" },
+      "description": "Private field service activity hour logs."
+    },
+    "/users/{userId}/service_monthly_reports/{monthKey}": {
+      "schema": { "$ref": "#/entities/ServiceMonthlyReport" },
+      "description": "Private monthly field service report metadata (Bible studies count per month)."
+    },
+    "/community_themes/{themeId}": {
+      "schema": { "$ref": "#/entities/CommunityTheme" },
+      "description": "Community-proposed study themes; only admin can approve or reject."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted administrator registry."
+    }
+  }
+}

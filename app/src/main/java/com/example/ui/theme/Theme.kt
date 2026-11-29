@@ -1,52 +1,162 @@
 package com.example.ui.theme
 
-import android.os.Build
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
-private val DarkColorScheme =
-  darkColorScheme(primary = Purple80, secondary = PurpleGrey80, tertiary = Pink80)
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
-private val LightColorScheme =
-  lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40,
+@Composable
+fun warmScreenBackgroundBrush(isDark: Boolean = LocalIsDarkTheme.current): Brush =
+  if (isDark) {
+    Brush.verticalGradient(
+      colors = listOf(
+        DarkGradientTop,
+        DarkGradientMiddle,
+        DarkGradientBottom
+      )
+    )
+  } else {
+    Brush.verticalGradient(
+      colors = listOf(
+        BeigeGradientTop,
+        BeigeGradientMiddle,
+        BeigeGradientBottom
+      )
+    )
+  }
 
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
-  )
+@Composable
+fun warmHeaderBackgroundBrush(isDark: Boolean = LocalIsDarkTheme.current): Brush =
+  if (isDark) {
+    Brush.verticalGradient(
+      colors = listOf(
+        DarkSurfaceVariant.copy(alpha = 0.7f),
+        DarkSurface
+      )
+    )
+  } else {
+    Brush.verticalGradient(
+      colors = listOf(
+        BeigeGradientMiddle.copy(alpha = 0.55f),
+        PureWhiteSurface
+      )
+    )
+  }
+
+private val DarkColorScheme = darkColorScheme(
+  primary = DarkPrimary,
+  onPrimary = Color(0xFF481906),
+  primaryContainer = DarkPrimaryContainer,
+  onPrimaryContainer = DarkOnPrimaryContainer,
+  secondary = Color(0xFFF5B841),
+  onSecondary = Color(0xFF452403),
+  secondaryContainer = Color(0xFF4E3107),
+  onSecondaryContainer = Color(0xFFFEF0D1),
+  tertiary = Color(0xFF6FCF97),
+  onTertiary = Color(0xFF062E19),
+  tertiaryContainer = Color(0xFF16422D),
+  onTertiaryContainer = Color(0xFFDDF2E4),
+  background = DarkBackground,
+  onBackground = DarkTextPrimary,
+  surface = DarkSurface,
+  onSurface = DarkTextPrimary,
+  surfaceVariant = DarkSurfaceVariant,
+  onSurfaceVariant = DarkTextSecondary,
+  surfaceContainerLowest = Color(0xFF18120E),
+  surfaceContainerLow = DarkSurface,
+  surfaceContainer = Color(0xFF2B211B),
+  surfaceContainerHigh = DarkSurfaceVariant,
+  surfaceContainerHighest = Color(0xFF42332B),
+  outline = Color(0xFF6E5748),
+  outlineVariant = Color(0xFF45362C),
+  error = Color(0xFFF28B82),
+  errorContainer = Color(0xFF7F1D1D),
+  onErrorContainer = Color(0xFFFEE2E2)
+)
+
+private val LightColorScheme = lightColorScheme(
+  primary = SapphirePrimary,
+  onPrimary = Color.White,
+  primaryContainer = SoftBlueBadgeBg,
+  onPrimaryContainer = SoftBlueBadgeText,
+  secondary = AmberSecondary,
+  onSecondary = Color.White,
+  secondaryContainer = AmberContainer,
+  onSecondaryContainer = AmberOnContainer,
+  tertiary = ForestGreenTertiary,
+  onTertiary = Color.White,
+  tertiaryContainer = ForestGreenContainer,
+  onTertiaryContainer = ForestGreenOnContainer,
+  background = CreamBackground,
+  onBackground = InkTextPrimary,
+  surface = PureWhiteSurface,
+  onSurface = InkTextPrimary,
+  surfaceVariant = WarmStoneContainer,
+  onSurfaceVariant = InkTextSecondary,
+  surfaceContainerLowest = PureWhiteSurface,
+  surfaceContainerLow = Color(0xFFFFFDF9),
+  surfaceContainer = Color(0xFFFAF2E6),
+  surfaceContainerHigh = WarmStoneContainer,
+  surfaceContainerHighest = Color(0xFFEADBC7),
+  outline = Color(0xFF9C846B),
+  outlineVariant = Color(0xFFCBB69C),
+  error = MissedRed,
+  errorContainer = MissedRedContainer,
+  onErrorContainer = Color(0xFF5C100A)
+)
 
 @Composable
 fun MyApplicationTheme(
   darkTheme: Boolean = isSystemInDarkTheme(),
-  // Dynamic color is available on Android 12+
-  dynamicColor: Boolean = true,
   content: @Composable () -> Unit,
 ) {
-  val colorScheme =
-    when {
-      dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-        val context = LocalContext.current
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+  val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+  val view = LocalView.current
+  if (!view.isInEditMode) {
+    var lastAppliedDarkTheme by remember(view) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(darkTheme, view) {
+      if (lastAppliedDarkTheme == null && !darkTheme) {
+        lastAppliedDarkTheme = false
+        return@LaunchedEffect
       }
-
-      darkTheme -> DarkColorScheme
-      else -> LightColorScheme
+      if (lastAppliedDarkTheme != darkTheme) {
+        lastAppliedDarkTheme = darkTheme
+        val window = (view.context as? Activity)?.window
+        if (window != null) {
+          val controller = WindowCompat.getInsetsController(window, view)
+          val wantLightBars = !darkTheme
+          if (controller.isAppearanceLightStatusBars != wantLightBars) {
+            controller.isAppearanceLightStatusBars = wantLightBars
+          }
+          if (controller.isAppearanceLightNavigationBars != wantLightBars) {
+            controller.isAppearanceLightNavigationBars = wantLightBars
+          }
+        }
+      }
     }
+  }
 
-  MaterialTheme(colorScheme = colorScheme, typography = Typography, content = content)
+  CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
+    MaterialTheme(
+      colorScheme = colorScheme,
+      typography = Typography,
+      content = content
+    )
+  }
 }
+
