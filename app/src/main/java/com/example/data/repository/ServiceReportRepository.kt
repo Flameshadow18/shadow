@@ -29,6 +29,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 class ServiceReportRepository(
@@ -51,6 +54,8 @@ class ServiceReportRepository(
         }
         throw IllegalStateException("Utilisateur non authentifié.")
     }
+
+    private fun todayIsoDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     // --- Auto-sauvegarde des brouillons dans Room ---
 
@@ -266,7 +271,7 @@ class ServiceReportRepository(
         uidOverride: String? = null
     ): Result<String> {
         val uid = resolveUserId(uidOverride)
-        val safeDate = if (dateIso.length == 10) dateIso else "2026-11-13"
+        val safeDate = if (dateIso.length == 10) dateIso else todayIsoDate()
         val monthKey = safeDate.substring(0, 7)
         val yearKey = safeDate.substring(0, 4)
         val safeMinutes = minutes.coerceIn(1, 1440)
@@ -473,7 +478,7 @@ class ServiceReportRepository(
         val upserts = remoteLogs
             .filter { it.id.isNotBlank() && it.id !in pendingIds }
             .map { doc ->
-                val safeDate = doc.dateIso.ifBlank { "2026-11-13" }
+                val safeDate = doc.dateIso.ifBlank { todayIsoDate() }
                 ServiceLogLocalEntity(
                     id = doc.id,
                     uid = uid,

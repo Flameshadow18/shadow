@@ -1,5 +1,6 @@
 package com.example.reminder
 
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import java.util.Locale
 
 enum class StudyReminderFrequency(
     val code: String,
@@ -220,7 +222,7 @@ class StudyNotificationManager(context: Context) {
         if (!cfg.enabled) {
             return "Définissez un rappel quotidien pour votre étude personnelle"
         }
-        val timeStr = String.format("%02dh%02d", cfg.hour, cfg.minute)
+        val timeStr = String.format(Locale.US, "%02dh%02d", cfg.hour, cfg.minute)
         val freqStr = when (cfg.frequency) {
             StudyReminderFrequency.DAILY -> "Tous les jours"
             StudyReminderFrequency.WEEKDAYS -> "Lun – Ven"
@@ -268,6 +270,7 @@ class StudyNotificationManager(context: Context) {
         return bestMillis
     }
 
+    @SuppressLint("MissingPermission")
     fun scheduleNextAlarm(type: StudyReminderType, config: StudyReminderConfig = getConfig(type)) {
         if (!config.enabled) {
             cancelAlarm(type)
@@ -369,67 +372,67 @@ class StudyNotificationManager(context: Context) {
         scope.launch {
             try {
                 val cfg = getConfig(type)
-            val profileKey = if (type == StudyReminderType.FAMILY_WORSHIP) {
-                StudyProgramSeedData.PROFILE_FAMILY
-            } else {
-                StudyProgramSeedData.PROFILE_PERSONAL
-            }
+                val profileKey = if (type == StudyReminderType.FAMILY_WORSHIP) {
+                    StudyProgramSeedData.PROFILE_FAMILY
+                } else {
+                    StudyProgramSeedData.PROFILE_PERSONAL
+                }
 
-            val defaultTitle = if (type == StudyReminderType.FAMILY_WORSHIP) {
-                "Rendez-vous Culte familial"
-            } else if (cfg.frequency != StudyReminderFrequency.CUSTOM) {
-                "Étude personnelle quotidienne (${cfg.dailyDurationMinutes} min)"
-            } else {
-                "Session d'Étude biblique (${cfg.dailyDurationMinutes} min)"
-            }
+                val defaultTitle = if (type == StudyReminderType.FAMILY_WORSHIP) {
+                    "Rendez-vous Culte familial"
+                } else if (cfg.frequency != StudyReminderFrequency.CUSTOM) {
+                    "Étude personnelle quotidienne (${cfg.dailyDurationMinutes} min)"
+                } else {
+                    "Session d'Étude biblique (${cfg.dailyDurationMinutes} min)"
+                }
 
-            var bodyText = if (type == StudyReminderType.FAMILY_WORSHIP) {
-                "C'est bientôt l'heure de votre Culte familial ! Préparez votre séance ensemble."
-            } else {
-                buildString {
-                    append("Prenez ${cfg.dailyDurationMinutes} min pour votre étude biblique individuelle.")
-                    if (cfg.focusTopic.isNotBlank()) {
-                        append(" Objectif : ${cfg.focusTopic}.")
+                var bodyText = if (type == StudyReminderType.FAMILY_WORSHIP) {
+                    "C'est bientôt l'heure de votre Culte familial ! Préparez votre séance ensemble."
+                } else {
+                    buildString {
+                        append("Prenez ${cfg.dailyDurationMinutes} min pour votre étude biblique individuelle.")
+                        if (cfg.focusTopic.isNotBlank()) {
+                            append(" Objectif : ${cfg.focusTopic}.")
+                        }
                     }
                 }
-            }
 
-            try {
-                val db = AppDatabase.getDatabase(context, scope)
-                val sessions = db.studySessionDao().getSessionsByProfile(profileKey).first()
-                val nextSession = sessions.firstOrNull { !it.isCompleted }
-                val timeStr = String.format("%02dh%02d", cfg.hour, cfg.minute)
-                val leadNotice = if (cfg.leadMinutes > 0) " (prévu à $timeStr)" else ""
-                if (type == StudyReminderType.PERSONAL_STUDY) {
-                    val parts = mutableListOf<String>()
-                    if (cfg.focusTopic.isNotBlank()) {
-                        parts.add("Objectif$leadNotice : ${cfg.focusTopic}")
-                    }
-                    if (nextSession != null) {
+                try {
+                    val db = AppDatabase.getDatabase(context, scope)
+                    val sessions = db.studySessionDao().getSessionsByProfile(profileKey).first()
+                    val nextSession = sessions.firstOrNull { !it.isCompleted }
+                    val timeStr = String.format(Locale.US, "%02dh%02d", cfg.hour, cfg.minute)
+                    val leadNotice = if (cfg.leadMinutes > 0) " (prévu à $timeStr)" else ""
+                    if (type == StudyReminderType.PERSONAL_STUDY) {
+                        val parts = mutableListOf<String>()
+                        if (cfg.focusTopic.isNotBlank()) {
+                            parts.add("Objectif$leadNotice : ${cfg.focusTopic}")
+                        }
+                        if (nextSession != null) {
+                            val refPart = if (nextSession.references.isNotBlank()) " — ${nextSession.references}" else ""
+                            parts.add("Thème : ${nextSession.theme}$refPart")
+                        }
+                        if (parts.isNotEmpty()) {
+                            bodyText = parts.joinToString(" · ")
+                        }
+                    } else if (nextSession != null) {
                         val refPart = if (nextSession.references.isNotBlank()) " — ${nextSession.references}" else ""
-                        parts.add("Thème : ${nextSession.theme}$refPart")
+                        bodyText = "Thème$leadNotice : ${nextSession.theme}$refPart"
                     }
-                    if (parts.isNotEmpty()) {
-                        bodyText = parts.joinToString(" · ")
-                    }
-                } else if (nextSession != null) {
-                    val refPart = if (nextSession.references.isNotBlank()) " — ${nextSession.references}" else ""
-                    bodyText = "Thème$leadNotice : ${nextSession.theme}$refPart"
+                } catch (_: Exception) {
+                    // Conserve le texte par défaut
                 }
-            } catch (_: Exception) {
-                // Conserve le texte par défaut
-            }
 
-            val openIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(EXTRA_TARGET_TAB, type.targetTabIndex)
-            }
-            val contentPendingIntent = PendingIntent.getActivity(
-                context,
-                type.requestCode,
-                openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+                val openIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(EXTRA_TARGET_TAB, type.targetTabIndex)
+                }
+                val contentPendingIntent = PendingIntent.getActivity(
+                    context,
+                    type.requestCode,
+                    openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
 
                 val notification = NotificationCompat.Builder(context, type.channelId)
                     .setSmallIcon(R.mipmap.ic_launcher)

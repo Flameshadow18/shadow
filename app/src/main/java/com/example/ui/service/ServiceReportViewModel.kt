@@ -236,6 +236,9 @@ class ServiceReportViewModel(
     private val _isSaving = MutableStateFlow(false)
     private val _toastMessage = MutableStateFlow<String?>(null)
 
+    private fun currentMonthKey(): String =
+        String.format(Locale.US, "%04d-%02d", _selectedYear.value, _selectedMonthZero.value + 1)
+
     init {
         viewModelScope.launch {
             serviceRepository.syncPendingChanges(uid)
@@ -434,7 +437,7 @@ class ServiceReportViewModel(
 
     fun updateBibleStudiesCount(newCount: Int) {
         val clamped = newCount.coerceIn(0, 200)
-        val monthKey = uiState.value.monthKey
+        val monthKey = currentMonthKey()
         viewModelScope.launch {
             val res = serviceRepository.setMonthlyBibleStudiesCount(
                 monthKey = monthKey,
@@ -485,11 +488,12 @@ class ServiceReportViewModel(
 
     fun defaultDateForSelectedMonth(): String {
         val now = Calendar.getInstance()
-        val state = uiState.value
-        return if (now.get(Calendar.YEAR) == state.selectedYear && now.get(Calendar.MONTH) == state.selectedMonthZero) {
+        val year = _selectedYear.value
+        val monthZero = _selectedMonthZero.value
+        return if (now.get(Calendar.YEAR) == year && now.get(Calendar.MONTH) == monthZero) {
             SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now.time)
         } else {
-            "${state.monthKey}-01"
+            "${currentMonthKey()}-01"
         }
     }
 

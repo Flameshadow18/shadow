@@ -13,6 +13,7 @@ import com.example.data.local.StudyMaterialsCatalog
 import com.example.data.local.StudyProgramSeedData
 import com.example.data.local.StudySessionEntity
 import com.example.data.local.StudyThemeIdea
+import com.example.data.local.StudyThemePoolSource
 import com.example.data.remote.CommunityThemeDoc
 import com.example.data.remote.FamilyHouseholdDoc
 import com.example.data.remote.FamilyProgramTailor
@@ -22,6 +23,9 @@ import com.example.data.repository.FamilyAndCommunityRepository
 import com.example.data.repository.StudyProgramRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,6 +39,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
+import java.util.concurrent.atomic.AtomicInteger
 
 data class MonthProgramGroup(
     val monthIndex: Int,
@@ -87,6 +92,7 @@ data class StudyProgramUiState(
     val isOffline: Boolean = false,
     val toastMessage: String? = null,
     val isLoading: Boolean = true,
+    val isUpdatingThemes: Boolean = false,
     // Cloud, Famille, Communauté & Administration
     val userProfile: UserProfileDoc? = null,
     val familyHousehold: FamilyHouseholdDoc? = null,
@@ -127,8 +133,9 @@ open class BaseStudyProgramViewModel(
     private val _searchQuery = MutableStateFlow("")
     private val _showPastMonths = MutableStateFlow(false)
     private val _showOnlyPending = MutableStateFlow(false)
-    private val _expandedMonths = MutableStateFlow(setOf(currentMonthIndex, 0))
+    private val _expandedMonths = MutableStateFlow(setOf(currentMonthIndex))
     private val _isSyncing = MutableStateFlow(false)
+    private val _isUpdatingThemes = MutableStateFlow(false)
     private val _syncMessage = MutableStateFlow("Cache Room actif hors-ligne")
     private val _isOffline = MutableStateFlow(false)
     private val _toastMessage = MutableStateFlow<String?>(null)
@@ -136,6 +143,7 @@ open class BaseStudyProgramViewModel(
     private val _pendingShareProposal = MutableStateFlow<CommunityThemeDraft?>(null)
     private val _selectedSuggestionFilter = MutableStateFlow<String?>(null)
     private val _quickFamilyViewOverride = MutableStateFlow<QuickFamilyViewProfile?>(null)
+    private val _themeRotationCounter = AtomicInteger(0)
 
     private val userProfileFlow: Flow<UserProfileDoc?> = if (currentUid != null && familyRepository != null) {
         familyRepository.observeUserProfile(currentUid).catch { emit(null) }
@@ -257,11 +265,12 @@ open class BaseStudyProgramViewModel(
 
     private val syncMetaFlow = combine(
         _isSyncing,
+        _isUpdatingThemes,
         _syncMessage,
         _isOffline,
         _toastMessage
-    ) { syncing, msg, offline, toast ->
-        SyncMeta(syncing, msg, offline, toast)
+    ) { syncing, updatingThemes, msg, offline, toast ->
+        SyncMeta(syncing, updatingThemes, msg, offline, toast)
     }
 
     private val cloudContextFlow = combine(
@@ -401,6 +410,7 @@ open class BaseStudyProgramViewModel(
             isOffline = syncMeta.isOffline,
             toastMessage = syncMeta.toast,
             isLoading = false,
+            isUpdatingThemes = syncMeta.isUpdatingThemes,
             userProfile = cloud.userProfile,
             familyHousehold = cloud.familyHousehold,
             activeFamilyViewProfile = activeQuickView,
@@ -440,15 +450,29 @@ open class BaseStudyProgramViewModel(
         val repo = familyRepository ?: return
         if (currentUid == null) return
         val session = repository.getSessionById(sessionId) ?: return
-        if (session.profileType == StudyProgramSeedData.PROFILE_FAMILY) {
-            val famId = uiState.value.userProfile?.familyId.orEmpty()
-            val members = uiState.value.familyHousehold?.members?.ifEmpty { listOf(currentUid) }
-                ?: listOf(currentUid)
-            if (famId.isNotBlank()) {
-                repo.syncFamilySession(famId, members, session)
+        syncSessionsBatchToCloud(listOf(session))
+    }
+
+    private suspend fun syncSessionsBatchToCloud(sessions: List<StudySessionEntity>) {
+        val repo = familyRepository ?: return
+        if (currentUid == null || sessions.isEmpty()) return
+        val famId = uiState.value.userProfile?.familyId.orEmpty()
+        val members = uiState.value.familyHousehold?.members?.ifEmpty { listOf(currentUid) }
+            ?: listOf(currentUid)
+        coroutineScope {
+            sessions.chunked(8).forEach { batch ->
+                batch.map { session ->
+                    async {
+                        if (session.profileType == StudyProgramSeedData.PROFILE_FAMILY) {
+                            if (famId.isNotBlank()) {
+                                repo.syncFamilySession(famId, members, session)
+                            }
+                        } else {
+                            repo.syncPersonalSession(session)
+                        }
+                    }
+                }.awaitAll()
             }
-        } else {
-            repo.syncPersonalSession(session)
         }
     }
 
@@ -494,6 +518,90 @@ open class BaseStudyProgramViewModel(
         _selectedSuggestionFilter.value = null
     }
 
+    fun resetThemesToInitial(
+        includePastAndCompleted: Boolean = false,
+        keepExistingNotes: Boolean = true
+    ) {
+        if (_isUpdatingThemes.value) return
+        viewModelScope.launch {
+            _isUpdatingThemes.value = true
+            try {
+                val snapshot = uiState.value
+                val updated = repository.resetProgramThemesToInitial(
+                    profileType = profileType,
+                    familyTypeCode = snapshot.effectiveFamilyTypeCode,
+                    childrenAges = snapshot.effectiveChildrenAges,
+                    includePastAndCompleted = includePastAndCompleted,
+                    keepExistingNotes = keepExistingNotes,
+                    currentMonthIndex = currentMonthIndex
+                )
+                withContext(Dispatchers.IO) {
+                    syncSessionsBatchToCloud(updated)
+                }
+                _expandedMonths.value = _expandedMonths.value + currentMonthIndex
+                _toastMessage.value = if (updated.isEmpty()) {
+                    "Aucune séance à réinitialiser."
+                } else {
+                    "Programme réinitialisé aux thèmes initiaux (${updated.size} séances)."
+                }
+            } catch (e: Exception) {
+                _toastMessage.value = "Impossible de réinitialiser les thèmes : ${e.localizedMessage ?: "erreur interne"}"
+            } finally {
+                _isUpdatingThemes.value = false
+            }
+        }
+    }
+
+    fun loadNewDifferentThemes(
+        context: Context,
+        source: StudyThemePoolSource = StudyThemePoolSource.ALL_VARIED,
+        includePastAndCompleted: Boolean = false,
+        keepExistingNotes: Boolean = true
+    ) {
+        if (_isUpdatingThemes.value) return
+        viewModelScope.launch {
+            _isUpdatingThemes.value = true
+            try {
+                if (source == StudyThemePoolSource.JW_ORG_LIVE) {
+                    _isSyncing.value = true
+                    val syncOutcome = runCatching { repository.syncWithJwOrg(context, force = true) }.getOrNull()
+                    _isSyncing.value = false
+                    if (syncOutcome != null) {
+                        _isOffline.value = !syncOutcome.syncedFromNetwork &&
+                            syncOutcome.statusMessage.contains("Hors connexion", ignoreCase = true)
+                        _syncMessage.value = syncOutcome.statusMessage
+                    }
+                }
+                val snapshot = uiState.value
+                val nextRotation = _themeRotationCounter.incrementAndGet()
+                val updated = repository.loadNewDifferentThemes(
+                    profileType = profileType,
+                    familyTypeCode = snapshot.effectiveFamilyTypeCode,
+                    childrenAges = snapshot.effectiveChildrenAges,
+                    source = source,
+                    rotationSeed = nextRotation,
+                    includePastAndCompleted = includePastAndCompleted,
+                    keepExistingNotes = keepExistingNotes,
+                    currentMonthIndex = currentMonthIndex
+                )
+                withContext(Dispatchers.IO) {
+                    syncSessionsBatchToCloud(updated)
+                }
+                _expandedMonths.value = _expandedMonths.value + currentMonthIndex
+                _toastMessage.value = if (updated.isEmpty()) {
+                    "Aucun nouveau thème disponible pour cette sélection."
+                } else {
+                    "${updated.size} nouveaux thèmes chargés (différents du programme initial) !"
+                }
+            } catch (e: Exception) {
+                _isSyncing.value = false
+                _toastMessage.value = "Erreur lors du chargement des nouveaux thèmes : ${e.localizedMessage ?: "erreur"}"
+            } finally {
+                _isUpdatingThemes.value = false
+            }
+        }
+    }
+
     fun applySuggestedThemeToNextSession(idea: StudyThemeIdea) {
         val target = uiState.value.monthGroups
             .flatMap { it.sessions }
@@ -508,36 +616,7 @@ open class BaseStudyProgramViewModel(
 
     fun applyThemeToSession(target: StudySessionEntity, idea: StudyThemeIdea) {
         viewModelScope.launch {
-            repository.updateTheme(target.id, idea.title, idea.references, isCustom = true)
-            if (idea.materials.isNotBlank() && target.chosenArticle.isBlank()) {
-                val articleText = if (idea.sourceUrl.isNotBlank()) {
-                    "${idea.materials}\n${idea.sourceUrl}"
-                } else {
-                    idea.materials
-                }
-                repository.updateChosenArticle(target.id, articleText)
-            }
-            if (idea.sourceUrl.isNotBlank()) {
-                repository.updateDirectResourceLink(target.id, idea.title, idea.sourceUrl)
-            }
-            val linksSection = if (idea.extraLinks.isNotEmpty()) {
-                "\n\nLiens directs :\n" + idea.extraLinks.joinToString("\n") { "• ${it.label} : ${it.url}" }
-            } else if (idea.sourceUrl.isNotBlank()) {
-                "\n\nLien direct : ${idea.sourceUrl}"
-            } else {
-                ""
-            }
-            if (idea.studyPlan.isNotBlank()) {
-                val planBlock = "Plan d'étude :\n${idea.studyPlan}$linksSection"
-                val updatedNotes = when {
-                    target.notes.isBlank() -> planBlock
-                    !target.notes.contains(idea.studyPlan) -> "${target.notes}\n\n$planBlock"
-                    else -> target.notes
-                }
-                repository.updateNotes(target.id, updatedNotes)
-            } else if (linksSection.isNotBlank() && !target.notes.contains(idea.sourceUrl)) {
-                repository.updateNotes(target.id, (target.notes + linksSection).trim())
-            }
+            repository.applyThemeIdeaToSession(target.id, idea)
             syncSessionToCloud(target.id)
             _toastMessage.value = "Thème et plan d'étude appliqués au ${target.mondayDateShortFr} !"
         }
@@ -574,12 +653,12 @@ open class BaseStudyProgramViewModel(
         monthZeroIndexed: Int,
         dayOfMonth: Int
     ) {
-        val articleText = when {
-            idea.materials.isNotBlank() && idea.sourceUrl.isNotBlank() ->
-                "${idea.materials}\n${idea.sourceUrl}"
-            idea.materials.isNotBlank() -> idea.materials
-            else -> idea.sourceUrl
-        }
+        val articleText = StudyProgramSeedData.buildCompactChosenArticle(
+            title = idea.title,
+            materials = idea.materials,
+            sourceUrl = idea.sourceUrl,
+            maxLength = 400
+        )
         val linksSection = if (idea.extraLinks.isNotEmpty()) {
             "\n\nLiens directs :\n" + idea.extraLinks.joinToString("\n") { "• ${it.label} : ${it.url}" }
         } else if (idea.sourceUrl.isNotBlank()) {
@@ -595,22 +674,22 @@ open class BaseStudyProgramViewModel(
             if (linksSection.isNotBlank()) {
                 append(linksSection)
             }
-        }.trim()
+        }.trim().take(4000)
 
         scheduleNewSessionOnDate(
             year = year,
             monthZeroIndexed = monthZeroIndexed,
             dayOfMonth = dayOfMonth,
-            objective = idea.category.ifBlank {
+            objective = idea.category.trim().ifBlank {
                 if (profileType == StudyProgramSeedData.PROFILE_PERSONAL) "Étude individuelle" else "Culte familial"
-            },
-            theme = idea.title,
-            references = idea.references,
+            }.take(80),
+            theme = idea.title.trim().take(200),
+            references = idea.references.trim().take(300),
             chosenArticle = articleText,
             notes = notesText,
             isCompleted = false,
-            jwOrgSuggestedTitle = idea.title,
-            jwOrgSuggestedUrl = idea.sourceUrl
+            jwOrgSuggestedTitle = idea.title.trim().take(200),
+            jwOrgSuggestedUrl = idea.sourceUrl.trim()
         )
     }
 
@@ -812,6 +891,7 @@ open class BaseStudyProgramViewModel(
 
     private data class SyncMeta(
         val isSyncing: Boolean,
+        val isUpdatingThemes: Boolean,
         val message: String,
         val isOffline: Boolean,
         val toast: String?

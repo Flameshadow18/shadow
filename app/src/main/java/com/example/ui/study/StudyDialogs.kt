@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Verified
@@ -47,6 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,6 +85,7 @@ import com.example.data.local.StudyMaterialsCatalog
 import com.example.data.local.StudyProgramSeedData
 import com.example.data.local.StudySessionEntity
 import com.example.data.local.StudyThemeIdea
+import com.example.data.local.StudyThemePoolSource
 import com.example.data.local.ThemeMaterialNoteEntity
 import com.example.data.remote.CommunityThemeDoc
 import com.example.data.remote.FamilyProgramTailor
@@ -1383,4 +1387,264 @@ private fun CommunityThemeCard(
         }
     }
 }
+
+private enum class ThemeResetOrReloadMode {
+    LOAD_NEW,
+    RESET_INITIAL
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ResetAndReloadThemesDialog(
+    isFamily: Boolean,
+    initialFamilyProfileLabel: String,
+    onDismiss: () -> Unit,
+    onLoadNewThemes: (
+        source: StudyThemePoolSource,
+        includePastAndCompleted: Boolean,
+        keepExistingNotes: Boolean
+    ) -> Unit,
+    onResetToInitial: (
+        includePastAndCompleted: Boolean,
+        keepExistingNotes: Boolean
+    ) -> Unit
+) {
+    var mode by remember { mutableStateOf(ThemeResetOrReloadMode.LOAD_NEW) }
+    var selectedSource by remember { mutableStateOf(StudyThemePoolSource.ALL_VARIED) }
+    var includePastAndCompleted by remember { mutableStateOf(false) }
+    var keepExistingNotes by remember { mutableStateOf(true) }
+
+    val programLabel = if (isFamily) "Culte familial" else "Étude individuelle"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("reset_reload_themes_dialog"),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = if (mode == ThemeResetOrReloadMode.LOAD_NEW) {
+                        Icons.Default.Autorenew
+                    } else {
+                        Icons.Default.RestartAlt
+                    },
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Renouveler / Réinitialiser · $programLabel",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Choisissez entre charger de nouveaux thèmes variés (différents du programme de base) ou réinitialiser aux thèmes initiaux.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text(
+                    text = "Action souhaitée",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = mode == ThemeResetOrReloadMode.LOAD_NEW,
+                        onClick = { mode = ThemeResetOrReloadMode.LOAD_NEW },
+                        label = {
+                            Text("Charger de nouveaux thèmes", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Autorenew,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .desktopPointerHover()
+                            .testTag("mode_load_new_themes_chip")
+                    )
+                    FilterChip(
+                        selected = mode == ThemeResetOrReloadMode.RESET_INITIAL,
+                        onClick = { mode = ThemeResetOrReloadMode.RESET_INITIAL },
+                        label = {
+                            Text("Réinitialiser à l'initial", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.RestartAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .desktopPointerHover()
+                            .testTag("mode_reset_initial_themes_chip")
+                    )
+                }
+
+                if (mode == ThemeResetOrReloadMode.LOAD_NEW) {
+                    Text(
+                        text = "Source des nouveaux thèmes (plans ①②③ ≥ 1 h)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StudyThemePoolSource.entries.forEach { source ->
+                            val chipLabel = when (source) {
+                                StudyThemePoolSource.ALL_VARIED -> "Tous variés ①②③"
+                                StudyThemePoolSource.PROPHETIC_AND_RESEARCH -> "Isaïe, Daniel & Perspicace"
+                                StudyThemePoolSource.JW_ORG_LIVE -> "jw.org & WOL en direct"
+                            }
+                            FilterChip(
+                                selected = selectedSource == source,
+                                onClick = { selectedSource = source },
+                                label = { Text(chipLabel, fontSize = 12.sp) },
+                                modifier = Modifier
+                                    .desktopPointerHover()
+                                    .testTag("source_${source.name}_chip")
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    ) {
+                        Text(
+                            text = when (selectedSource) {
+                                StudyThemePoolSource.ALL_VARIED ->
+                                    "Sélectionne des thèmes entièrement différents du programme initial (catalogue complet, publications de recherche et ajouts de l'agent), renouvelés à chaque chargement."
+                                StudyThemePoolSource.PROPHETIC_AND_RESEARCH ->
+                                    "Priorise les prophéties d'Isaïe & Daniel, La recherche de Dieu, Perspicace et l'Index des sujets (différents de l'initial)."
+                                StudyThemePoolSource.JW_ORG_LIVE ->
+                                    "Actualise d'abord les articles récents sur jw.org et wol.jw.org (si connecté), puis complète avec le catalogue sans reprendre les thèmes initiaux."
+                            },
+                            modifier = Modifier.padding(10.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            text = if (isFamily) {
+                                "Restaure les thèmes d'origine du Culte familial (adaptés au profil actuel : $initialFamilyProfileLabel pour la semaine 3)."
+                            } else {
+                                "Restaure les thèmes d'origine de votre Étude individuelle."
+                            },
+                            modifier = Modifier.padding(10.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Text(
+                    text = "Séances concernées",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = !includePastAndCompleted,
+                        onClick = { includePastAndCompleted = false },
+                        label = { Text("Séances à venir", fontSize = 12.sp) },
+                        modifier = Modifier
+                            .desktopPointerHover()
+                            .testTag("scope_upcoming_only_chip")
+                    )
+                    FilterChip(
+                        selected = includePastAndCompleted,
+                        onClick = { includePastAndCompleted = true },
+                        label = { Text("Tout le programme", fontSize = 12.sp) },
+                        modifier = Modifier
+                            .desktopPointerHover()
+                            .testTag("scope_all_sessions_chip")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clickable { keepExistingNotes = !keepExistingNotes },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = keepExistingNotes,
+                        onCheckedChange = { keepExistingNotes = it },
+                        modifier = Modifier.testTag("keep_existing_notes_checkbox")
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Conserver mes notes personnelles existantes",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (mode == ThemeResetOrReloadMode.LOAD_NEW) {
+                        onLoadNewThemes(selectedSource, includePastAndCompleted, keepExistingNotes)
+                    } else {
+                        onResetToInitial(includePastAndCompleted, keepExistingNotes)
+                    }
+                },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("confirm_reset_reload_themes_button")
+            ) {
+                Text(
+                    text = if (mode == ThemeResetOrReloadMode.LOAD_NEW) {
+                        "Charger de nouveaux thèmes"
+                    } else {
+                        "Réinitialiser"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("cancel_reset_reload_themes_button")
+            ) {
+                Text("Annuler")
+            }
+        }
+    )
+}
+
 

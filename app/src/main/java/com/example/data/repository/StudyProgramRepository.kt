@@ -222,8 +222,8 @@ class StudyProgramRepository(
     ) = withContext(Dispatchers.IO) {
         dao.updateTheme(
             id = sessionId,
-            theme = newTheme.trim(),
-            references = newReferences.trim(),
+            theme = newTheme.trim().take(200),
+            references = newReferences.trim().take(300),
             isCustom = isCustom,
             updatedAt = System.currentTimeMillis()
         )
@@ -242,6 +242,64 @@ class StudyProgramRepository(
                 syncedAt = System.currentTimeMillis()
             )
         }
+    }
+
+    suspend fun applyThemeIdeaToSession(
+        sessionId: String,
+        idea: StudyThemeIdea
+    ): StudySessionEntity? = withContext(Dispatchers.IO) {
+        val existing = dao.getSessionById(sessionId) ?: return@withContext null
+        val now = System.currentTimeMillis()
+        val cleanTitle = idea.title.trim().take(200)
+        val cleanRefs = idea.references.trim().take(300)
+        val cleanUrl = idea.sourceUrl.trim()
+        val nextChosenArticle = if (idea.materials.isNotBlank() && existing.chosenArticle.isBlank()) {
+            StudyProgramSeedData.buildCompactChosenArticle(
+                title = idea.title,
+                materials = idea.materials,
+                sourceUrl = cleanUrl,
+                maxLength = 400
+            )
+        } else {
+            existing.chosenArticle
+        }
+        val linksSection = if (idea.extraLinks.isNotEmpty()) {
+            "\n\nLiens directs :\n" + idea.extraLinks.joinToString("\n") { "• ${it.label} : ${it.url}" }
+        } else if (cleanUrl.isNotBlank()) {
+            "\n\nLien direct : $cleanUrl"
+        } else {
+            ""
+        }
+        val nextNotes = if (idea.studyPlan.isNotBlank()) {
+            val planBlock = "Plan d'étude :\n${idea.studyPlan}$linksSection"
+            if (existing.notes.isNotBlank() && existing.notes.contains(idea.studyPlan)) {
+                existing.notes.take(4000)
+            } else {
+                StudyProgramSeedData.buildCompactNotes(
+                    existingNotes = existing.notes,
+                    planBlock = planBlock,
+                    keepExistingNotes = true,
+                    maxLength = 4000
+                )
+            }
+        } else if (linksSection.isNotBlank() && (cleanUrl.isBlank() || !existing.notes.contains(cleanUrl))) {
+            (existing.notes + linksSection).trim().take(4000)
+        } else {
+            existing.notes
+        }
+        val updated = existing.copy(
+            theme = cleanTitle,
+            references = cleanRefs,
+            chosenArticle = nextChosenArticle,
+            notes = nextNotes,
+            isCustomTheme = true,
+            jwOrgSuggestedTitle = if (cleanUrl.startsWith("http")) cleanTitle else existing.jwOrgSuggestedTitle,
+            jwOrgSuggestedUrl = if (cleanUrl.startsWith("http")) cleanUrl else existing.jwOrgSuggestedUrl,
+            jwOrgSyncedAt = if (cleanUrl.startsWith("http")) now else existing.jwOrgSyncedAt,
+            updatedAt = now
+        )
+        dao.upsertSession(updated)
+        updated
     }
 
     suspend fun rescheduleSession(
@@ -306,11 +364,11 @@ class StudyProgramRepository(
             mondayDateShortFr = dateShortFr,
             objective = objective.trim().ifBlank {
                 if (profileType == StudyProgramSeedData.PROFILE_PERSONAL) "Étude individuelle" else "Culte familial"
-            },
-            theme = theme.trim(),
-            references = references.trim(),
-            chosenArticle = chosenArticle.trim(),
-            notes = notes.trim(),
+            }.take(80),
+            theme = theme.trim().take(200),
+            references = references.trim().take(300),
+            chosenArticle = chosenArticle.trim().take(400),
+            notes = notes.trim().take(4000),
             isCompleted = isCompleted,
             isCustomTheme = true,
             jwOrgSuggestedTitle = cleanTitle,
@@ -383,15 +441,191 @@ class StudyProgramRepository(
         modified
     }
 
+    /**
+     * Réinitialise les thèmes du programme vers leur contenu d'origine (adapté au foyer pour la semaine 3).
+     * Retourne la liste des séances modifiées pour synchronisation éventuelle.
+     */
+    suspend fun resetProgramThemesToInitial(
+        profileType: String,
+        familyTypeCode: String = "couple",
+        childrenAges: List<Int> = emptyList(),
+        includePastAndCompleted: Boolean = false,
+        keepExistingNotes: Boolean = true,
+        currentMonthIndex: Int = StudyProgramSeedData.getMonthIndex(
+            Calendar.getInstance().get(Calendar.YEAR),
+            Calendar.getInstance().get(Calendar.MONTH)
+        ).coerceAtLeast(0)
+    ): List<StudySessionEntity> = withContext(Dispatchers.IO) {
+        ensureHorizonSeeded()
+        val allSessions = dao.getSessionsByProfileOnce(profileType)
+        val initialSeedMap = StudyProgramSeedData.generateSessionsForRange(
+            profileType = profileType,
+            startMonthIndex = 0,
+            endMonthIndex = (allSessions.maxOfOrNull { it.monthIndex } ?: 25).coerceAtLeast(25)
+        ).associateBy { it.id }
+
+        val targets = allSessions.filter { session ->
+            !session.id.contains("_cal_") &&
+                (includePastAndCompleted || (!session.isCompleted && session.monthIndex >= currentMonthIndex))
+        }.ifEmpty {
+            allSessions.filter { !it.id.contains("_cal_") && !it.isCompleted }
+        }
+
+        val now = System.currentTimeMillis()
+        val updated = mutableListOf<StudySessionEntity>()
+        targets.forEach { session ->
+            val baseSeed = initialSeedMap[session.id] ?: return@forEach
+            val restoredContent = if (profileType == StudyProgramSeedData.PROFILE_FAMILY && session.week == 3) {
+                val adapted = StudyProgramSeedData.getAdaptedFamilySessionContent(
+                    monthIndex = session.monthIndex,
+                    week = session.week,
+                    month = session.month,
+                    familyTypeCode = familyTypeCode,
+                    childrenAges = childrenAges
+                )
+                Triple(adapted.objective, adapted.theme, adapted.references)
+            } else {
+                Triple(baseSeed.objective, baseSeed.theme, baseSeed.references)
+            }
+            val nextNotes = if (keepExistingNotes && !session.notes.trimStart().startsWith("Plan d'étude :")) {
+                session.notes
+            } else {
+                ""
+            }
+            updated.add(
+                session.copy(
+                    objective = restoredContent.first,
+                    theme = restoredContent.second,
+                    references = restoredContent.third,
+                    chosenArticle = "",
+                    notes = nextNotes,
+                    isCustomTheme = false,
+                    jwOrgSuggestedTitle = null,
+                    jwOrgSuggestedUrl = null,
+                    jwOrgSyncedAt = null,
+                    updatedAt = now
+                )
+            )
+        }
+        if (updated.isNotEmpty()) {
+            dao.upsertSessions(updated)
+        }
+        updated
+    }
+
+    /**
+     * Charge une sélection de nouveaux thèmes variés (1h+ d'étude, plans ①②③ et liens directs)
+     * garantis différents de ceux programmés initialement ainsi que des thèmes actuellement affichés.
+     */
+    suspend fun loadNewDifferentThemes(
+        profileType: String,
+        familyTypeCode: String = "couple",
+        childrenAges: List<Int> = emptyList(),
+        source: com.example.data.local.StudyThemePoolSource = com.example.data.local.StudyThemePoolSource.ALL_VARIED,
+        rotationSeed: Int = 1,
+        includePastAndCompleted: Boolean = false,
+        keepExistingNotes: Boolean = true,
+        currentMonthIndex: Int = StudyProgramSeedData.getMonthIndex(
+            Calendar.getInstance().get(Calendar.YEAR),
+            Calendar.getInstance().get(Calendar.MONTH)
+        ).coerceAtLeast(0)
+    ): List<StudySessionEntity> = withContext(Dispatchers.IO) {
+        ensureHorizonSeeded()
+        val allSessions = dao.getSessionsByProfileOnce(profileType)
+        val targets = allSessions.filter { session ->
+            !session.id.contains("_cal_") &&
+                (includePastAndCompleted || (!session.isCompleted && session.monthIndex >= currentMonthIndex))
+        }.ifEmpty {
+            allSessions.filter { !it.id.contains("_cal_") && !it.isCompleted }
+        }
+        if (targets.isEmpty()) return@withContext emptyList()
+
+        val customEntries = customThemeDao?.getAllCustomThemesOnce()
+            ?.map { it.toStudyMaterialEntry() }
+            ?: emptyList()
+        val cachedArticles = dao.getAllCachedArticlesOnce()
+        val excludedCurrent = targets.map { it.theme.trim().lowercase() }.toSet()
+
+        val candidates = StudyProgramSeedData.buildFreshDifferentThemeCandidates(
+            profileType = profileType,
+            familyTypeCode = familyTypeCode,
+            childrenAges = childrenAges,
+            source = source,
+            rotationSeed = rotationSeed,
+            customEntries = customEntries,
+            cachedArticles = cachedArticles,
+            excludedTitlesNormalized = excludedCurrent
+        )
+        if (candidates.isEmpty()) return@withContext emptyList()
+
+        val now = System.currentTimeMillis()
+        val updated = targets.mapIndexed { idx, session ->
+            val idea = candidates[idx % candidates.size]
+            val articleText = StudyProgramSeedData.buildCompactChosenArticle(
+                title = idea.title,
+                materials = idea.materials,
+                sourceUrl = idea.sourceUrl,
+                maxLength = 400
+            )
+            val linksSection = if (idea.extraLinks.isNotEmpty()) {
+                "\n\nLiens directs :\n" + idea.extraLinks.joinToString("\n") { "• ${it.label} : ${it.url}" }
+            } else if (idea.sourceUrl.isNotBlank()) {
+                "\n\nLien direct : ${idea.sourceUrl}"
+            } else {
+                ""
+            }
+            val planBlock = buildString {
+                if (idea.studyPlan.isNotBlank()) {
+                    append("Plan d'étude :\n")
+                    append(idea.studyPlan)
+                }
+                if (linksSection.isNotBlank()) {
+                    append(linksSection)
+                }
+            }.trim()
+
+            val nextNotes = StudyProgramSeedData.buildCompactNotes(
+                existingNotes = session.notes,
+                planBlock = planBlock,
+                keepExistingNotes = keepExistingNotes,
+                maxLength = 4000
+            )
+
+            session.copy(
+                objective = idea.category.trim().ifBlank { session.objective }.take(80),
+                theme = idea.title.trim().take(200),
+                references = idea.references.trim().take(300),
+                chosenArticle = articleText,
+                notes = nextNotes,
+                isCustomTheme = true,
+                jwOrgSuggestedTitle = idea.title.trim().take(200),
+                jwOrgSuggestedUrl = idea.sourceUrl.trim().takeIf { it.startsWith("http") },
+                jwOrgSyncedAt = if (idea.sourceUrl.trim().startsWith("http")) now else null,
+                updatedAt = now
+            )
+        }
+        dao.upsertSessions(updated)
+        updated
+    }
+
     suspend fun mergeRemoteFamilySessions(docs: List<FamilySessionDoc>) = withContext(Dispatchers.IO) {
         if (docs.isEmpty()) return@withContext
         ensureHorizonSeeded()
         val toUpsert = mutableListOf<StudySessionEntity>()
         docs.forEach { doc ->
             val existing = dao.getSessionById(doc.id)
-            val remoteMillis = doc.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+            val remoteMillis = doc.updatedAt?.toDate()?.time ?: 0L
             val (yr, mo) = StudyProgramSeedData.getYearMonthFromIndex(doc.monthIndex)
-            if (existing == null || remoteMillis >= existing.updatedAt || doc.notes != existing.notes || doc.chosenArticle != existing.chosenArticle || doc.isCompleted != existing.isCompleted || doc.theme != existing.theme || doc.mondayDateIso != existing.mondayDateIso) {
+            val shouldAccept = existing == null ||
+                remoteMillis >= existing.updatedAt ||
+                (remoteMillis == 0L && (
+                    doc.notes != existing.notes ||
+                        doc.chosenArticle != existing.chosenArticle ||
+                        doc.isCompleted != existing.isCompleted ||
+                        doc.theme != existing.theme ||
+                        doc.mondayDateIso != existing.mondayDateIso
+                    ))
+            if (shouldAccept) {
                 toUpsert.add(
                     StudySessionEntity(
                         id = doc.id,
@@ -413,7 +647,7 @@ class StudyProgramRepository(
                         jwOrgSuggestedTitle = existing?.jwOrgSuggestedTitle,
                         jwOrgSuggestedUrl = existing?.jwOrgSuggestedUrl,
                         jwOrgSyncedAt = existing?.jwOrgSyncedAt,
-                        updatedAt = remoteMillis
+                        updatedAt = if (remoteMillis > 0L) remoteMillis else System.currentTimeMillis()
                     )
                 )
             }
@@ -429,9 +663,18 @@ class StudyProgramRepository(
         val toUpsert = mutableListOf<StudySessionEntity>()
         docs.forEach { doc ->
             val existing = dao.getSessionById(doc.id)
-            val remoteMillis = doc.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+            val remoteMillis = doc.updatedAt?.toDate()?.time ?: 0L
             val (yr, mo) = StudyProgramSeedData.getYearMonthFromIndex(doc.monthIndex)
-            if (existing == null || remoteMillis >= existing.updatedAt || doc.notes != existing.notes || doc.chosenArticle != existing.chosenArticle || doc.isCompleted != existing.isCompleted || doc.theme != existing.theme || doc.mondayDateIso != existing.mondayDateIso) {
+            val shouldAccept = existing == null ||
+                remoteMillis >= existing.updatedAt ||
+                (remoteMillis == 0L && (
+                    doc.notes != existing.notes ||
+                        doc.chosenArticle != existing.chosenArticle ||
+                        doc.isCompleted != existing.isCompleted ||
+                        doc.theme != existing.theme ||
+                        doc.mondayDateIso != existing.mondayDateIso
+                    ))
+            if (shouldAccept) {
                 toUpsert.add(
                     StudySessionEntity(
                         id = doc.id,
@@ -453,7 +696,7 @@ class StudyProgramRepository(
                         jwOrgSuggestedTitle = existing?.jwOrgSuggestedTitle,
                         jwOrgSuggestedUrl = existing?.jwOrgSuggestedUrl,
                         jwOrgSyncedAt = existing?.jwOrgSyncedAt,
-                        updatedAt = remoteMillis
+                        updatedAt = if (remoteMillis > 0L) remoteMillis else System.currentTimeMillis()
                     )
                 )
             }

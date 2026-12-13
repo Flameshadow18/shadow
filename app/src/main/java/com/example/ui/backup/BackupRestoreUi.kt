@@ -311,6 +311,7 @@ fun BackupRestorePanelContent(
                         )
                     }.onSuccess { created ->
                         customLabel = ""
+                        localBackups = listOf(created) + localBackups.filterNot { it.fileName == created.fileName }
                         refreshTrigger++
                         statusBanner = true to "Sauvegarde « ${created.preview.label} » créée (${created.preview.stats.shortSummaryFr()})."
                         showSafeToast(context, "Sauvegarde créée")
@@ -529,7 +530,7 @@ fun BackupRestorePanelContent(
                                         }
                                     },
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .minimumInteractiveComponentSize()
                                         .desktopPointerHover()
                                         .testTag("export_single_backup_button_$idx")
                                 ) {
@@ -544,12 +545,13 @@ fun BackupRestorePanelContent(
                                     onClick = {
                                         scope.launch {
                                             AppBackupManager.deleteLocalBackup(context, item.fileName)
+                                            localBackups = localBackups.filterNot { it.fileName == item.fileName }
                                             refreshTrigger++
                                             statusBanner = true to "Sauvegarde « ${item.preview.label} » supprimée."
                                         }
                                     },
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .minimumInteractiveComponentSize()
                                         .desktopPointerHover()
                                         .testTag("delete_backup_button_$idx")
                                 ) {

@@ -18,6 +18,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -262,6 +263,55 @@ class FamilyAndCommunityRepository(
             }
     }
 
+    private data class SanitizedSessionFields(
+        val monthIndex: Int,
+        val week: Int,
+        val monthName: String,
+        val mondayDateIso: String,
+        val mondayDateShortFr: String,
+        val objective: String,
+        val theme: String,
+        val references: String,
+        val chosenArticle: String,
+        val notes: String
+    )
+
+    private fun sanitizeForFirestore(session: StudySessionEntity): SanitizedSessionFields {
+        val rawIso = session.mondayDateIso.trim()
+        val safeIso = when {
+            rawIso.length in 8..20 -> rawIso
+            rawIso.length > 20 -> rawIso.take(20)
+            else -> "2026-01-01"
+        }
+        val fallbackObjective = if (session.profileType == StudyProgramSeedData.PROFILE_PERSONAL) {
+            "Étude individuelle"
+        } else {
+            "Culte familial"
+        }
+        return SanitizedSessionFields(
+            monthIndex = session.monthIndex.coerceIn(0, 600),
+            week = session.week.coerceIn(1, 5),
+            monthName = session.monthName.trim().ifBlank { "Programme" }.take(60),
+            mondayDateIso = safeIso,
+            mondayDateShortFr = session.mondayDateShortFr.trim().ifBlank { "Date" }.take(30),
+            objective = session.objective.trim().ifBlank { fallbackObjective }.take(80),
+            theme = session.theme.trim().ifBlank { "Thème d'étude" }.take(200),
+            references = session.references.trim().take(300),
+            chosenArticle = session.chosenArticle.trim().take(400),
+            notes = session.notes.trim().take(4000)
+        )
+    }
+
+    private suspend fun getDocumentSnapshotPreferServer(docRef: com.google.firebase.firestore.DocumentReference): DocumentSnapshot {
+        return try {
+            docRef.get(Source.SERVER).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            docRef.get().await()
+        }
+    }
+
     suspend fun syncFamilySession(
         familyId: String,
         memberUids: List<String>,
@@ -271,24 +321,25 @@ class FamilyAndCommunityRepository(
         if (familyId.isBlank()) return Result.success(Unit)
         val docRef = db.collection("families").document(familyId)
             .collection("family_sessions").document(session.id)
-        val safeMembers = if (memberUids.contains(uid)) memberUids else (memberUids + uid)
+        val safeMembers = (memberUids + uid).distinct().take(12)
+        val safe = sanitizeForFirestore(session)
 
         return try {
-            val snap = docRef.get().await()
+            val snap = getDocumentSnapshotPreferServer(docRef)
             if (!snap.exists()) {
                 val payload = mapOf(
                     "familyId" to familyId,
-                    "memberUids" to safeMembers.distinct().take(12),
-                    "monthIndex" to session.monthIndex,
-                    "week" to session.week,
-                    "monthName" to session.monthName,
-                    "mondayDateIso" to session.mondayDateIso,
-                    "mondayDateShortFr" to session.mondayDateShortFr,
-                    "objective" to session.objective,
-                    "theme" to session.theme,
-                    "references" to session.references,
-                    "chosenArticle" to session.chosenArticle,
-                    "notes" to session.notes,
+                    "memberUids" to safeMembers,
+                    "monthIndex" to safe.monthIndex,
+                    "week" to safe.week,
+                    "monthName" to safe.monthName,
+                    "mondayDateIso" to safe.mondayDateIso,
+                    "mondayDateShortFr" to safe.mondayDateShortFr,
+                    "objective" to safe.objective,
+                    "theme" to safe.theme,
+                    "references" to safe.references,
+                    "chosenArticle" to safe.chosenArticle,
+                    "notes" to safe.notes,
                     "isCompleted" to session.isCompleted,
                     "isCustomTheme" to session.isCustomTheme,
                     "updatedBy" to uid,
@@ -299,17 +350,17 @@ class FamilyAndCommunityRepository(
             } else {
                 docRef.update(
                     mapOf(
-                        "memberUids" to safeMembers.distinct().take(12),
-                        "monthIndex" to session.monthIndex,
-                        "week" to session.week,
-                        "monthName" to session.monthName,
-                        "mondayDateIso" to session.mondayDateIso,
-                        "mondayDateShortFr" to session.mondayDateShortFr,
-                        "objective" to session.objective,
-                        "theme" to session.theme,
-                        "references" to session.references,
-                        "chosenArticle" to session.chosenArticle,
-                        "notes" to session.notes,
+                        "memberUids" to safeMembers,
+                        "monthIndex" to safe.monthIndex,
+                        "week" to safe.week,
+                        "monthName" to safe.monthName,
+                        "mondayDateIso" to safe.mondayDateIso,
+                        "mondayDateShortFr" to safe.mondayDateShortFr,
+                        "objective" to safe.objective,
+                        "theme" to safe.theme,
+                        "references" to safe.references,
+                        "chosenArticle" to safe.chosenArticle,
+                        "notes" to safe.notes,
                         "isCompleted" to session.isCompleted,
                         "isCustomTheme" to session.isCustomTheme,
                         "updatedBy" to uid,
@@ -329,7 +380,7 @@ class FamilyAndCommunityRepository(
     suspend fun reconcileFamilySessionMembers(familyId: String, memberUids: List<String>) {
         val uid = auth.currentUser?.uid ?: return
         if (familyId.isBlank() || memberUids.size <= 1) return
-        val safeMembers = memberUids.distinct().take(12)
+        val safeMembers = (memberUids + uid).distinct().take(12)
         try {
             val existingDocs = db.collection("families").document(familyId)
                 .collection("family_sessions")
@@ -342,6 +393,7 @@ class FamilyAndCommunityRepository(
                     doc.reference.update(
                         mapOf(
                             "memberUids" to safeMembers,
+                            "updatedBy" to uid,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     ).await()
@@ -376,21 +428,22 @@ class FamilyAndCommunityRepository(
         val uid = requireUserId()
         val docRef = db.collection("users").document(uid)
             .collection("personal_sessions").document(session.id)
+        val safe = sanitizeForFirestore(session)
         return try {
-            val snap = docRef.get().await()
+            val snap = getDocumentSnapshotPreferServer(docRef)
             if (!snap.exists()) {
                 val payload = mapOf(
                     "userId" to uid,
-                    "monthIndex" to session.monthIndex,
-                    "week" to session.week,
-                    "monthName" to session.monthName,
-                    "mondayDateIso" to session.mondayDateIso,
-                    "mondayDateShortFr" to session.mondayDateShortFr,
-                    "objective" to session.objective,
-                    "theme" to session.theme,
-                    "references" to session.references,
-                    "chosenArticle" to session.chosenArticle,
-                    "notes" to session.notes,
+                    "monthIndex" to safe.monthIndex,
+                    "week" to safe.week,
+                    "monthName" to safe.monthName,
+                    "mondayDateIso" to safe.mondayDateIso,
+                    "mondayDateShortFr" to safe.mondayDateShortFr,
+                    "objective" to safe.objective,
+                    "theme" to safe.theme,
+                    "references" to safe.references,
+                    "chosenArticle" to safe.chosenArticle,
+                    "notes" to safe.notes,
                     "isCompleted" to session.isCompleted,
                     "isCustomTheme" to session.isCustomTheme,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -400,16 +453,16 @@ class FamilyAndCommunityRepository(
             } else {
                 docRef.update(
                     mapOf(
-                        "monthIndex" to session.monthIndex,
-                        "week" to session.week,
-                        "monthName" to session.monthName,
-                        "mondayDateIso" to session.mondayDateIso,
-                        "mondayDateShortFr" to session.mondayDateShortFr,
-                        "objective" to session.objective,
-                        "theme" to session.theme,
-                        "references" to session.references,
-                        "chosenArticle" to session.chosenArticle,
-                        "notes" to session.notes,
+                        "monthIndex" to safe.monthIndex,
+                        "week" to safe.week,
+                        "monthName" to safe.monthName,
+                        "mondayDateIso" to safe.mondayDateIso,
+                        "mondayDateShortFr" to safe.mondayDateShortFr,
+                        "objective" to safe.objective,
+                        "theme" to safe.theme,
+                        "references" to safe.references,
+                        "chosenArticle" to safe.chosenArticle,
+                        "notes" to safe.notes,
                         "isCompleted" to session.isCompleted,
                         "isCustomTheme" to session.isCustomTheme,
                         "updatedAt" to FieldValue.serverTimestamp()

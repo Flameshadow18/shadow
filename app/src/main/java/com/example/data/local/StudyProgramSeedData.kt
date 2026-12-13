@@ -468,4 +468,253 @@ object StudyProgramSeedData {
             else -> baseTpl
         }
     }
+
+    /**
+     * Retourne tous les titres de thèmes programmés initialement (tous profils confondus)
+     * afin de garantir que le chargement de nouveaux thèmes propose exclusivement des sujets différents.
+     */
+    fun getInitialSeedThemeTitlesNormalized(): Set<String> {
+        val titles = mutableSetOf<String>()
+        FAMILY_MONTHS.flatten().forEach { titles.add(it.theme.trim().lowercase()) }
+        PERSONAL_MONTHS.flatten().forEach { titles.add(it.theme.trim().lowercase()) }
+        SINGLE_WEEK3_THEMES.forEach { titles.add(it.theme.trim().lowercase()) }
+        YOUNG_CHILD_WEEK3_THEMES.forEach { titles.add(it.theme.trim().lowercase()) }
+        PRIMARY_CHILD_WEEK3_THEMES.forEach { titles.add(it.theme.trim().lowercase()) }
+        TEEN_WEEK3_THEMES.forEach { titles.add(it.theme.trim().lowercase()) }
+        GENERAL_FAMILY_KIDS_WEEK3_THEMES.forEach { titles.add(it.theme.trim().lowercase()) }
+        DIVERSE_WEEK3_THEMES.forEach { titles.add(it.theme.trim().lowercase()) }
+        return titles
+    }
+
+    /**
+     * Construit une liste ordonnée de nouveaux thèmes variés (1h+ d'étude, plans ①②③ et liens directs)
+     * garantis différents de ceux du programme initial et rotatifs selon [rotationSeed].
+     */
+    fun buildFreshDifferentThemeCandidates(
+        profileType: String,
+        familyTypeCode: String,
+        childrenAges: List<Int>,
+        source: StudyThemePoolSource,
+        rotationSeed: Int,
+        customEntries: List<StudyMaterialEntry> = emptyList(),
+        cachedArticles: List<JwArticleCacheEntity> = emptyList(),
+        excludedTitlesNormalized: Set<String> = emptySet()
+    ): List<StudyThemeIdea> {
+        val initialTitles = getInitialSeedThemeTitlesNormalized()
+        val isFamily = profileType == PROFILE_FAMILY
+
+        val customIdeas = customEntries.map {
+            it.toStudyThemeIdea().copy(category = "Ajoutés (${it.resolveThemeCategory().labelFr})")
+        }
+
+        val articleIdeas = cachedArticles
+            .filter { it.title.isNotBlank() && it.url.startsWith("http") }
+            .map { art ->
+                val catLabel = if (art.category.isNotBlank()) "jw.org · ${art.category}" else "jw.org / WOL"
+                StudyThemeIdea(
+                    title = art.title.trim(),
+                    references = art.summary.take(110).ifBlank { "Article jw.org / wol.jw.org" },
+                    category = catLabel,
+                    materials = "${art.title.trim()} (${art.url})",
+                    studyPlan = "① Lire intégralement l'article et ses versets cités (${art.title.trim()}). ② Examiner les leçons doctrinales et pratiques dans Étude perspicace / Index WOL. ③ Appliquer une résolution concrète cette semaine.",
+                    bookSource = "jw.org / WOL",
+                    targetAudience = if (art.profileHint == "personal") "personal" else "all",
+                    sourceUrl = art.url,
+                    extraLinks = listOf(StudyResourceLink(art.title.trim().take(48), art.url))
+                )
+            }
+
+        val propheticAndResearchSections = setOf(
+            StudyCatalogSection.ISAIAH,
+            StudyCatalogSection.DANIEL,
+            StudyCatalogSection.RELIGIONS,
+            StudyCatalogSection.INSIGHT_INDEX
+        )
+
+        val catalogFiltered = when (source) {
+            StudyThemePoolSource.PROPHETIC_AND_RESEARCH -> {
+                StudyMaterialsCatalog.ALL_ENTRIES.filter { it.section in propheticAndResearchSections }
+            }
+            StudyThemePoolSource.ALL_VARIED -> {
+                StudyMaterialsCatalog.ALL_ENTRIES.filter { entry ->
+                    if (!isFamily) {
+                        entry.targetAudience == "personal" || entry.targetAudience == "all"
+                    } else {
+                        when (familyTypeCode) {
+                            "single" -> entry.targetAudience != "couple" &&
+                                entry.targetAudience != "couple_with_children" &&
+                                !entry.targetAudience.startsWith("kids_") &&
+                                entry.targetAudience != "teens_12_plus"
+                            "couple" -> !entry.targetAudience.startsWith("kids_") &&
+                                entry.targetAudience != "teens_12_plus" &&
+                                entry.section != StudyCatalogSection.CHILDREN &&
+                                entry.section != StudyCatalogSection.TEENS
+                            else -> {
+                                val hasYoung = childrenAges.any { it < 6 }
+                                val hasPrimary = childrenAges.any { it in 6..11 }
+                                val hasTeen = childrenAges.any { it >= 12 }
+                                when (entry.targetAudience) {
+                                    "kids_under_6" -> hasYoung || childrenAges.isEmpty()
+                                    "kids_6_11" -> hasPrimary || childrenAges.isEmpty()
+                                    "teens_12_plus" -> hasTeen
+                                    else -> true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            StudyThemePoolSource.JW_ORG_LIVE -> {
+                // Complète avec les thèmes de recherche et du catalogue complet si moins d'articles en cache
+                StudyMaterialsCatalog.ALL_ENTRIES.filter { entry ->
+                    entry.section in propheticAndResearchSections || entry.targetAudience == "all"
+                }
+            }
+        }.map { entry ->
+            entry.toStudyThemeIdea().copy(category = entry.resolveThemeCategory().labelFr)
+        }
+
+        val combined = when (source) {
+            StudyThemePoolSource.JW_ORG_LIVE -> articleIdeas + customIdeas + catalogFiltered
+            StudyThemePoolSource.PROPHETIC_AND_RESEARCH -> catalogFiltered + customIdeas
+            StudyThemePoolSource.ALL_VARIED -> customIdeas + catalogFiltered + articleIdeas
+        }
+
+        val strictlyFresh = combined
+            .filter { idea ->
+                val norm = idea.title.trim().lowercase()
+                norm.isNotBlank() &&
+                    norm !in initialTitles &&
+                    norm !in excludedTitlesNormalized
+            }
+            .distinctBy { it.title.trim().lowercase() }
+
+        val effectivePool = if (strictlyFresh.isNotEmpty()) {
+            strictlyFresh
+        } else {
+            // Si toutes les options non-initiales ont déjà été vues, autoriser une nouvelle rotation
+            // tout en continuant d'exclure STRICTEMENT les thèmes programmés initialement !
+            combined
+                .filter { idea ->
+                    val norm = idea.title.trim().lowercase()
+                    norm.isNotBlank() && norm !in initialTitles
+                }
+                .distinctBy { it.title.trim().lowercase() }
+        }
+
+        if (effectivePool.isEmpty()) return emptyList()
+
+        // Mélanger de façon déterministe par groupes de catégories pour garantir la variété mois après mois
+        val stride = when {
+            effectivePool.size > 11 -> 7
+            effectivePool.size > 5 -> 3
+            else -> 1
+        }
+        val offset = Math.floorMod(rotationSeed * 5, effectivePool.size)
+        val rotated = ArrayList<StudyThemeIdea>(effectivePool.size)
+        val seenIndices = HashSet<Int>(effectivePool.size)
+        var cursor = offset
+        var steps = 0
+        while (rotated.size < effectivePool.size && steps < effectivePool.size * 3) {
+            if (seenIndices.add(cursor)) {
+                rotated.add(effectivePool[cursor])
+            }
+            cursor = (cursor + stride) % effectivePool.size
+            if (cursor == offset && rotated.size < effectivePool.size) {
+                cursor = (cursor + 1) % effectivePool.size
+            }
+            steps++
+        }
+        for (i in effectivePool.indices) {
+            if (seenIndices.add(i)) {
+                rotated.add(effectivePool[i])
+            }
+        }
+        return rotated
+    }
+
+    /**
+     * Construit le champ `chosenArticle` sans jamais dépasser la limite Firestore (400 car.),
+     * en préservant le lien direct complet lorsqu'il est présent.
+     */
+    fun buildCompactChosenArticle(
+        title: String,
+        materials: String,
+        sourceUrl: String,
+        maxLength: Int = 400
+    ): String {
+        val cleanMat = materials.trim()
+        val cleanUrl = sourceUrl.trim()
+        val cleanTitle = title.trim()
+        val raw = when {
+            cleanMat.isNotBlank() && cleanUrl.isNotBlank() -> "$cleanMat\n$cleanUrl"
+            cleanMat.isNotBlank() -> cleanMat
+            else -> cleanUrl
+        }
+        if (raw.length <= maxLength) return raw
+        if (cleanUrl.isNotBlank() && cleanUrl.length <= maxLength) {
+            val budget = maxLength - cleanUrl.length - 1
+            if (budget >= 20) {
+                val prefix = when {
+                    cleanMat.isNotBlank() && cleanMat.length <= budget -> cleanMat
+                    cleanTitle.isNotBlank() && cleanTitle.length <= budget -> cleanTitle
+                    cleanMat.isNotBlank() -> cleanMat.take((budget - 1).coerceAtLeast(1)).trimEnd() + "…"
+                    else -> cleanTitle.take((budget - 1).coerceAtLeast(1)).trimEnd() + "…"
+                }
+                return "$prefix\n$cleanUrl"
+            }
+            return cleanUrl
+        }
+        return raw.take(maxLength)
+    }
+
+    /**
+     * Construit le champ `notes` dans la limite Firestore (4000 car.) en préservant
+     * en priorité les notes personnelles saisies par l'utilisateur.
+     */
+    fun buildCompactNotes(
+        existingNotes: String,
+        planBlock: String,
+        keepExistingNotes: Boolean,
+        maxLength: Int = 4000
+    ): String {
+        val cleanExisting = existingNotes.trim()
+        val cleanPlan = planBlock.trim()
+        val canKeep = keepExistingNotes &&
+            cleanExisting.isNotBlank() &&
+            !cleanExisting.startsWith("Plan d'étude :")
+        if (!canKeep) {
+            return cleanPlan.take(maxLength)
+        }
+        if (cleanPlan.isBlank()) {
+            return cleanExisting.take(maxLength)
+        }
+        val combined = "$cleanExisting\n\n$cleanPlan"
+        if (combined.length <= maxLength) return combined
+        val userKept = cleanExisting.take(maxLength)
+        val remaining = maxLength - userKept.length - 2
+        return if (remaining >= 40) {
+            "$userKept\n\n${cleanPlan.take(remaining)}"
+        } else {
+            userKept
+        }
+    }
+}
+
+enum class StudyThemePoolSource(
+    val labelFr: String,
+    val subtitleFr: String
+) {
+    ALL_VARIED(
+        labelFr = "Catalogue varié (110+ thèmes)",
+        subtitleFr = "Thèmes adaptés, Prophéties, Recherche de Dieu, Marche & Foi (hors programme initial)"
+    ),
+    PROPHETIC_AND_RESEARCH(
+        labelFr = "Prophéties & Recherche (Isaïe, Daniel, Index)",
+        subtitleFr = "Isaïe I & II, Daniel, L'humanité à la recherche de Dieu, Perspicace & Index WOL"
+    ),
+    JW_ORG_LIVE(
+        labelFr = "Articles récents jw.org / WOL",
+        subtitleFr = "Nouveautés jw.org & wol.jw.org complétées par des thèmes d'étude approfondis"
+    )
 }

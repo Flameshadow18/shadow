@@ -106,89 +106,89 @@ class BibleReminderReceiver : BroadcastReceiver() {
                 var portionRef = "Votre portion biblique du jour vous attend"
                 var planDesc = "Lecture quotidienne"
 
-            try {
-                val db = AppDatabase.getDatabase(context, scope)
-                val all = db.bibleReadingDao().getAllReadings().first()
-                val planPrefs = BiblePlanPreferences(context)
-                val planConfig = planPrefs.loadConfig()
-                val sliceKeys = planPrefs.loadCompletedSliceKeys()
-                val scheduled = BiblePlanEngine.scheduleReadings(all, planConfig)
+                try {
+                    val db = AppDatabase.getDatabase(context, scope)
+                    val all = db.bibleReadingDao().getAllReadings().first()
+                    val planPrefs = BiblePlanPreferences(context)
+                    val planConfig = planPrefs.loadConfig()
+                    val sliceKeys = planPrefs.loadCompletedSliceKeys()
+                    val scheduled = BiblePlanEngine.scheduleReadings(all, planConfig)
 
-                // Calculer le décalage du jour par rapport à la date de départ du plan
-                val todayCal = Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                val startCal = Calendar.getInstance().apply {
-                    timeInMillis = planConfig.startDateMillis
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                val todayDayOffset = TimeUnit.MILLISECONDS.toDays(
-                    todayCal.timeInMillis - startCal.timeInMillis
-                ).toInt().coerceAtLeast(0)
+                    // Calculer le décalage du jour par rapport à la date de départ du plan
+                    val todayCal = Calendar.getInstance().apply {
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    val startCal = Calendar.getInstance().apply {
+                        timeInMillis = planConfig.startDateMillis
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    val todayDayOffset = TimeUnit.MILLISECONDS.toDays(
+                        todayCal.timeInMillis - startCal.timeInMillis
+                    ).toInt().coerceAtLeast(0)
 
-                val todayUnread = scheduled.firstOrNull { s ->
-                    val done = s.entity.isCompleted ||
-                        (s.totalPartsForEntity > 1 && sliceKeys.contains(s.portionKey))
-                    s.dayOffset == todayDayOffset && !done
+                    val todayUnread = scheduled.firstOrNull { s ->
+                        val done = s.entity.isCompleted ||
+                            (s.totalPartsForEntity > 1 && sliceKeys.contains(s.portionKey))
+                        s.dayOffset == todayDayOffset && !done
+                    }
+                    val nextUnread = todayUnread ?: scheduled.firstOrNull { s ->
+                        val done = s.entity.isCompleted ||
+                            (s.totalPartsForEntity > 1 && sliceKeys.contains(s.portionKey))
+                        !done
+                    }
+                    if (nextUnread != null) {
+                        portionRef = "${nextUnread.displayBook} ${nextUnread.displayChapters}"
+                        planDesc = "${planConfig.duration.shortLabelFr} · ${planConfig.order.labelFr}"
+                    }
+                } catch (_: Exception) {
+                    // Utiliser le texte par défaut
                 }
-                val nextUnread = todayUnread ?: scheduled.firstOrNull { s ->
-                    val done = s.entity.isCompleted ||
-                        (s.totalPartsForEntity > 1 && sliceKeys.contains(s.portionKey))
-                    !done
-                }
-                if (nextUnread != null) {
-                    portionRef = "${nextUnread.displayBook} ${nextUnread.displayChapters}"
-                    planDesc = "${planConfig.duration.shortLabelFr} · ${planConfig.order.labelFr}"
-                }
-            } catch (_: Exception) {
-                // Utiliser le texte par défaut
-            }
 
-            val (title, body, notifId) = when (leadMinutes) {
-                BibleReminderManager.LEAD_1_HOUR -> Triple(
-                    "Lecture biblique dans 1 h ($targetTimeFr)",
-                    "Préparez votre moment de lecture ($planDesc) : $portionRef",
-                    NOTIFICATION_ID_1H_BEFORE
+                val (title, body, notifId) = when (leadMinutes) {
+                    BibleReminderManager.LEAD_1_HOUR -> Triple(
+                        "Lecture biblique dans 1 h ($targetTimeFr)",
+                        "Préparez votre moment de lecture ($planDesc) : $portionRef",
+                        NOTIFICATION_ID_1H_BEFORE
+                    )
+                    BibleReminderManager.LEAD_30_MIN -> Triple(
+                        "Lecture biblique dans 30 min ($targetTimeFr)",
+                        "Votre lecture du jour approche ($planDesc) : $portionRef",
+                        NOTIFICATION_ID_30M_BEFORE
+                    )
+                    else -> Triple(
+                        "Lecture biblique du jour ($targetTimeFr)",
+                        "$planDesc : $portionRef",
+                        NOTIFICATION_ID_AT_TIME
+                    )
+                }
+
+                val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra(StudyNotificationManager.EXTRA_TARGET_TAB, 3)
+                }
+
+                val pendingIntent = PendingIntent.getActivity(
+                    context,
+                    100 + leadMinutes,
+                    openAppIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                BibleReminderManager.LEAD_30_MIN -> Triple(
-                    "Lecture biblique dans 30 min ($targetTimeFr)",
-                    "Votre lecture du jour approche ($planDesc) : $portionRef",
-                    NOTIFICATION_ID_30M_BEFORE
-                )
-                else -> Triple(
-                    "Lecture biblique du jour ($targetTimeFr)",
-                    "$planDesc : $portionRef",
-                    NOTIFICATION_ID_AT_TIME
-                )
-            }
 
-            val openAppIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(StudyNotificationManager.EXTRA_TARGET_TAB, 3)
-            }
-
-            val pendingIntent = PendingIntent.getActivity(
-                context,
-                100 + leadMinutes,
-                openAppIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true)
-                .build()
+                val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setContentIntent(pendingIntent)
+                    .setAutoCancel(true)
+                    .build()
 
                 runCatching {
                     notificationManager.notify(notifId, notification)

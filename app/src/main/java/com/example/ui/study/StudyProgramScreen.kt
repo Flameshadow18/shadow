@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
@@ -186,6 +187,7 @@ fun StudyProgramScreen(
     var showPersonalDailyPlannerDialog by remember { mutableStateOf(false) }
     var showMaterialsLibraryDialog by remember { mutableStateOf(false) }
     var materialsLibrarySection by remember { mutableStateOf<StudyCatalogSection?>(null) }
+    var showResetReloadThemesDialog by remember { mutableStateOf(false) }
     var showFamilyCalendarMode by rememberSaveable { mutableStateOf(false) }
     var showStudyControls by rememberSaveable { mutableStateOf(false) }
     val adaptiveInfo = LocalAdaptiveWindowInfo.current
@@ -445,6 +447,36 @@ fun StudyProgramScreen(
                                 }
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("jw.org", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+
+                            OutlinedButton(
+                                onClick = { showResetReloadThemesDialog = true },
+                                enabled = !uiState.isUpdatingThemes,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .desktopPointerHover()
+                                    .testTag("reset_reload_themes_button_${uiState.profileType}")
+                            ) {
+                                if (uiState.isUpdatingThemes) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Autorenew,
+                                        contentDescription = "Charger de nouveaux thèmes ou réinitialiser",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Nouveaux thèmes / Réinitialiser",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
                             }
 
                             IconButton(
@@ -904,8 +936,10 @@ fun StudyProgramScreen(
                                     selectedFilter = uiState.selectedSuggestionFilter,
                                     suggestions = uiState.filteredTailoredSuggestions,
                                     verticalCards = true,
+                                    quickReloadTestTag = "quick_reload_themes_button_${uiState.profileType}",
                                     onSelectFilter = { viewModel.setSuggestionFilter(it) },
                                     onApplyTheme = { viewModel.applySuggestedThemeToNextSession(it) },
+                                    onOpenResetReloadThemes = { showResetReloadThemesDialog = true },
                                     onConfigureFamily = {
                                         if (isFamily) {
                                             onOpenFamilySettings()
@@ -959,8 +993,10 @@ fun StudyProgramScreen(
                             selectedFilter = uiState.selectedSuggestionFilter,
                             suggestions = uiState.filteredTailoredSuggestions,
                             verticalCards = false,
+                            quickReloadTestTag = "quick_reload_themes_button_${uiState.profileType}",
                             onSelectFilter = { viewModel.setSuggestionFilter(it) },
                             onApplyTheme = { viewModel.applySuggestedThemeToNextSession(it) },
+                            onOpenResetReloadThemes = { showResetReloadThemesDialog = true },
                             onConfigureFamily = {
                                 if (isFamily) {
                                     onOpenFamilySettings()
@@ -1071,6 +1107,30 @@ fun StudyProgramScreen(
             onDismiss = { showMaterialsLibraryDialog = false },
             onApplyTheme = { idea ->
                 viewModel.applySuggestedThemeToNextSession(idea)
+            }
+        )
+    }
+
+    if (showResetReloadThemesDialog) {
+        ResetAndReloadThemesDialog(
+            isFamily = isFamily,
+            initialFamilyProfileLabel = uiState.familySummaryLabel,
+            onDismiss = { showResetReloadThemesDialog = false },
+            onLoadNewThemes = { source, includePastAndCompleted, keepExistingNotes ->
+                viewModel.loadNewDifferentThemes(
+                    context = context,
+                    source = source,
+                    includePastAndCompleted = includePastAndCompleted,
+                    keepExistingNotes = keepExistingNotes
+                )
+                showResetReloadThemesDialog = false
+            },
+            onResetToInitial = { includePastAndCompleted, keepExistingNotes ->
+                viewModel.resetThemesToInitial(
+                    includePastAndCompleted = includePastAndCompleted,
+                    keepExistingNotes = keepExistingNotes
+                )
+                showResetReloadThemesDialog = false
             }
         )
     }
@@ -1201,7 +1261,7 @@ private fun MonthProgramCard(
                 }
             }
 
-            AnimatedVisibility(visible = isExpanded) {
+            if (isExpanded) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     group.sessions.forEachIndexed { idx, session ->
                         if (idx > 0) {
@@ -1831,8 +1891,10 @@ private fun TailoredFamilySuggestionsCard(
     selectedFilter: String?,
     suggestions: List<StudyThemeIdea>,
     verticalCards: Boolean = false,
+    quickReloadTestTag: String = "quick_reload_themes_button",
     onSelectFilter: (String?) -> Unit,
     onApplyTheme: (StudyThemeIdea) -> Unit,
+    onOpenResetReloadThemes: () -> Unit = {},
     onConfigureFamily: () -> Unit
 ) {
     Card(
@@ -1900,7 +1962,35 @@ private fun TailoredFamilySuggestionsCard(
                     Text(
                         text = if (isFamily) "Configurer" else "Tout voir",
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenResetReloadThemes,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .desktopPointerHover()
+                        .testTag(quickReloadTestTag)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Autorenew,
+                        contentDescription = "Charger de nouveaux thèmes ou réinitialiser",
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Nouveaux thèmes / Réinitialiser",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }

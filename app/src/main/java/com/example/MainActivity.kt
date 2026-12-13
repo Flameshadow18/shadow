@@ -188,24 +188,28 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     appCheckDebugTokenState = com.example.utils.extractAppCheckDebugToken(intent)
+    val initialThemeMode = ThemePreferences.getThemeMode(applicationContext)
+    val systemDarkAtLaunch = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+      android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val initialDark = when (initialThemeMode) {
+      AppThemeMode.LIGHT -> false
+      AppThemeMode.DARK -> true
+      AppThemeMode.SYSTEM -> systemDarkAtLaunch
+    }
     enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.light(
-        android.graphics.Color.TRANSPARENT,
-        android.graphics.Color.TRANSPARENT
-      ),
-      navigationBarStyle = SystemBarStyle.light(
-        android.graphics.Color.TRANSPARENT,
-        android.graphics.Color.TRANSPARENT
-      )
+      statusBarStyle = if (initialDark) {
+        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+      } else {
+        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+      },
+      navigationBarStyle = if (initialDark) {
+        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+      } else {
+        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+      }
     )
     handleIntentTab(intent)
     setContent {
-      val appContext = applicationContext
-      LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-          ThemePreferences.getThemeMode(appContext)
-        }
-      }
       val themeMode by ThemePreferences.themeModeFlow.collectAsStateWithLifecycle()
       val systemDark = isSystemInDarkTheme()
       val isDarkTheme = when (themeMode) {
@@ -294,7 +298,8 @@ fun RootAuthGate(
 
   LaunchedEffect(auth) {
     if (auth.currentUser == null) {
-      delay(450L)
+      androidx.compose.runtime.withFrameNanos { }
+      delay(1100L)
       if (auth.currentUser == null) {
         AuthManager.attemptAutoSignIn(
           context = context,
@@ -402,9 +407,8 @@ fun AuthenticatedAppContainer(
         }
       }
 
-      // Pré-chauffer les catalogues statiques hors du thread UI pour éviter tout gel au premier affichage
+      // Pré-chauffer uniquement le catalogue d'étude hors thread UI (sans charger la liste biblique complète au démarrage)
       com.example.data.local.StudyMaterialsCatalog.warmUp()
-      com.example.data.local.BibleReadingSeedData.initialReadings.size
 
       PreparedAppDeps(
         database = db,
@@ -499,29 +503,38 @@ fun AuthenticatedAppContainer(
     return
   }
 
-  val bibleViewModel: BibleReadingViewModel = viewModel(
-    key = "bible_$uid",
-    factory = BibleReadingViewModelFactory(
-      repository = bibleRepository,
-      studyRepository = studyRepository,
-      context = context,
-      themeNoteDao = database.themeMaterialNoteDao(),
-      themeProgressDao = database.themeMaterialProgressDao()
-    )
-  )
   val culteFamilialViewModel: CulteFamilialViewModel = viewModel(
     key = "family_$uid",
     factory = StudyProgramViewModelFactory(studyRepository, uid, familyRepository)
   )
-  val etudeIndividuelleViewModel: EtudeIndividuelleViewModel = viewModel(
-    key = "personal_$uid",
-    factory = StudyProgramViewModelFactory(studyRepository, uid, familyRepository)
-  )
 
-  // Synchroniser l'indicateur réseau en temps réel vers les ViewModels d'étude
+  // Synchroniser l'indicateur réseau en temps réel vers le ViewModel actif (Culte familial)
   LaunchedEffect(networkStatus.isOnline) {
     culteFamilialViewModel.setNetworkOnline(networkStatus.isOnline)
-    etudeIndividuelleViewModel.setNetworkOnline(networkStatus.isOnline)
+  }
+
+  val getBibleViewModel: @Composable () -> BibleReadingViewModel = {
+    viewModel(
+      key = "bible_$uid",
+      factory = BibleReadingViewModelFactory(
+        repository = bibleRepository,
+        studyRepository = studyRepository,
+        context = context,
+        themeNoteDao = database.themeMaterialNoteDao(),
+        themeProgressDao = database.themeMaterialProgressDao()
+      )
+    )
+  }
+
+  val getEtudeIndividuelleViewModel: @Composable () -> EtudeIndividuelleViewModel = {
+    val vm: EtudeIndividuelleViewModel = viewModel(
+      key = "personal_$uid",
+      factory = StudyProgramViewModelFactory(studyRepository, uid, familyRepository)
+    )
+    LaunchedEffect(networkStatus.isOnline) {
+      vm.setNetworkOnline(networkStatus.isOnline)
+    }
+    vm
   }
 
   // 0 = Culte familial, 1 = Étude perso, 2 = Service, 3 = Plan Biblique, 4 = Agenda & Stats, 5 = Thèmes & Matières
@@ -668,10 +681,11 @@ fun AuthenticatedAppContainer(
           onSignOut()
         },
         backupRestoreContent = {
+          val bibleVm = getBibleViewModel()
           BackupRestoreCard(
             database = database,
             currentUid = uid,
-            onBackupRestored = { bibleViewModel.reloadFromPreferences() }
+            onBackupRestored = { bibleVm.reloadFromPreferences() }
           )
         }
       )
@@ -714,6 +728,7 @@ fun AuthenticatedAppContainer(
         childrenAges = profile.childrenAges
       )
     }
+    val etudeIndividuelleViewModel = getEtudeIndividuelleViewModel()
     val personalUiState by etudeIndividuelleViewModel.uiState.collectAsStateWithLifecycle()
     Box(modifier = Modifier.fillMaxSize().then(keyboardShortcutModifier)) {
       JwOrgAgentScreen(
@@ -804,13 +819,16 @@ fun AuthenticatedAppContainer(
         onOpenJwOrgAgent = { openJwOrgAgent(JwAgentStudyMode.FAMILY_WORSHIP) },
         modifier = contentModifier
       )
-      1 -> EtudeIndividuelleScreen(
-        viewModel = etudeIndividuelleViewModel,
-        onOpenFamilySettings = { showFamilyProfileConfig = true },
-        onOpenNotesExport = { showNotesExportDialog = true },
-        onOpenJwOrgAgent = { openJwOrgAgent(JwAgentStudyMode.PERSONAL_STUDY) },
-        modifier = contentModifier
-      )
+      1 -> {
+        val etudeIndividuelleViewModel = getEtudeIndividuelleViewModel()
+        EtudeIndividuelleScreen(
+          viewModel = etudeIndividuelleViewModel,
+          onOpenFamilySettings = { showFamilyProfileConfig = true },
+          onOpenNotesExport = { showNotesExportDialog = true },
+          onOpenJwOrgAgent = { openJwOrgAgent(JwAgentStudyMode.PERSONAL_STUDY) },
+          modifier = contentModifier
+        )
+      }
       2 -> {
         val serviceReportViewModel: ServiceReportViewModel = viewModel(
           key = "service_$uid",
@@ -822,15 +840,16 @@ fun AuthenticatedAppContainer(
         )
       }
       3 -> BibleReadingScreen(
-        viewModel = bibleViewModel,
+        viewModel = getBibleViewModel(),
         modifier = contentModifier
       )
       4 -> AgendaAndStatsScreen(
-        viewModel = bibleViewModel,
+        viewModel = getBibleViewModel(),
         studyRepository = studyRepository,
         modifier = contentModifier
       )
       5 -> {
+        val etudeIndividuelleViewModel = getEtudeIndividuelleViewModel()
         val readMaterials by themeProgressRepository.readMaterials.collectAsStateWithLifecycle(initialValue = emptyList())
         val readMaterialKeys = remember(readMaterials) { readMaterials.map { it.materialKey }.toSet() }
         val materialNotes by themeNoteRepository.notesByMaterialKey.collectAsStateWithLifecycle(initialValue = emptyMap())
@@ -1153,6 +1172,7 @@ fun AuthenticatedAppContainer(
   }
 
   if (showBackupRestoreDialog) {
+    val bibleViewModel = getBibleViewModel()
     BackupRestoreDialog(
       database = database,
       currentUid = uid,
@@ -1174,6 +1194,7 @@ fun AuthenticatedAppContainer(
   }
 
   if (showNotesExportDialog) {
+    val bibleViewModel = getBibleViewModel()
     val bibleUiState by bibleViewModel.uiState.collectAsStateWithLifecycle()
     val materialNotes by themeNoteRepository.notesByMaterialKey.collectAsStateWithLifecycle(initialValue = emptyMap())
     NotesExportDialog(

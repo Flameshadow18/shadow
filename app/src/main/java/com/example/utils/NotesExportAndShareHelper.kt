@@ -175,59 +175,64 @@ object NotesExportAndShareHelper {
 
         val nativeSuccess = runCatching {
             val pdfDocument = PdfDocument()
-            val pageWidth = 595 // A4 pt
-            val pageHeight = 842
-            val margin = 42f
-            val maxLineWidth = pageWidth - (margin * 2)
+            var currentPage: PdfDocument.Page? = null
+            try {
+                val pageWidth = 595 // A4 pt
+                val pageHeight = 842
+                val margin = 42f
+                val maxLineWidth = pageWidth - (margin * 2)
 
-            val titlePaint = Paint().apply {
-                color = Color.rgb(30, 58, 95)
-                textSize = 18f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
-            val sectionPaint = Paint().apply {
-                color = Color.rgb(30, 64, 175)
-                textSize = 13f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
-            val boldBodyPaint = Paint().apply {
-                color = Color.rgb(28, 25, 23)
-                textSize = 10.5f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                isAntiAlias = true
-            }
-            val bodyPaint = Paint().apply {
-                color = Color.rgb(68, 64, 60)
-                textSize = 10f
-                isAntiAlias = true
-            }
-            val mutedPaint = Paint().apply {
-                color = Color.rgb(120, 113, 108)
-                textSize = 9f
-                isAntiAlias = true
-            }
-            val linePaint = Paint().apply {
-                color = Color.rgb(226, 221, 211)
-                strokeWidth = 1f
-            }
-
-            var pageNumber = 1
-            var currentPage = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-            var canvas = currentPage.canvas
-            var y = margin + 10f
-
-            fun ensureSpace(neededHeight: Float) {
-                if (y + neededHeight > pageHeight - margin) {
-                    canvas.drawText("Page $pageNumber", pageWidth - margin - 40f, pageHeight - 20f, mutedPaint)
-                    pdfDocument.finishPage(currentPage)
-                    pageNumber++
-                    currentPage = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
-                    canvas = currentPage.canvas
-                    y = margin
+                val titlePaint = Paint().apply {
+                    color = Color.rgb(30, 58, 95)
+                    textSize = 18f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    isAntiAlias = true
                 }
-            }
+                val sectionPaint = Paint().apply {
+                    color = Color.rgb(30, 64, 175)
+                    textSize = 13f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    isAntiAlias = true
+                }
+                val boldBodyPaint = Paint().apply {
+                    color = Color.rgb(28, 25, 23)
+                    textSize = 10.5f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    isAntiAlias = true
+                }
+                val bodyPaint = Paint().apply {
+                    color = Color.rgb(68, 64, 60)
+                    textSize = 10f
+                    isAntiAlias = true
+                }
+                val mutedPaint = Paint().apply {
+                    color = Color.rgb(120, 113, 108)
+                    textSize = 9f
+                    isAntiAlias = true
+                }
+                val linePaint = Paint().apply {
+                    color = Color.rgb(226, 221, 211)
+                    strokeWidth = 1f
+                }
+
+                var pageNumber = 1
+                var activePage = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                currentPage = activePage
+                var canvas = activePage.canvas
+                var y = margin + 10f
+
+                fun ensureSpace(neededHeight: Float) {
+                    if (y + neededHeight > pageHeight - margin) {
+                        canvas.drawText("Page $pageNumber", pageWidth - margin - 40f, pageHeight - 20f, mutedPaint)
+                        pdfDocument.finishPage(activePage)
+                        currentPage = null
+                        pageNumber++
+                        activePage = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+                        currentPage = activePage
+                        canvas = activePage.canvas
+                        y = margin
+                    }
+                }
 
             fun drawWrappedText(text: String, paint: Paint, indent: Float = 0f, lineHeight: Float = 14f) {
                 val usableWidth = maxLineWidth - indent
@@ -355,13 +360,17 @@ object NotesExportAndShareHelper {
                 }
             }
 
-            canvas.drawText("Page $pageNumber", pageWidth - margin - 40f, pageHeight - 20f, mutedPaint)
-            pdfDocument.finishPage(currentPage)
+                canvas.drawText("Page $pageNumber", pageWidth - margin - 40f, pageHeight - 20f, mutedPaint)
+                pdfDocument.finishPage(activePage)
+                currentPage = null
 
-            FileOutputStream(outFile).use { fos ->
-                pdfDocument.writeTo(fos)
+                FileOutputStream(outFile).use { fos ->
+                    pdfDocument.writeTo(fos)
+                }
+            } finally {
+                currentPage?.let { runCatching { pdfDocument.finishPage(it) } }
+                runCatching { pdfDocument.close() }
             }
-            pdfDocument.close()
         }.isSuccess
 
         if (!nativeSuccess) {

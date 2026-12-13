@@ -1,11 +1,13 @@
 package com.example.reminder
 
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import java.util.Calendar
+import java.util.Locale
 
 class BibleReminderManager(context: Context) {
 
@@ -45,7 +47,7 @@ class BibleReminderManager(context: Context) {
         }
 
         fun formatTimeFr(hour: Int, minute: Int): String =
-            String.format("%02dh%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+            String.format(Locale.US, "%02dh%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
     }
 
     fun isReminderEnabled(): Boolean = prefs.getBoolean(PREF_ENABLED, false)
@@ -152,6 +154,7 @@ class BibleReminderManager(context: Context) {
         )
     }
 
+    @SuppressLint("MissingPermission")
     private fun scheduleSingleAlarm(
         requestCode: Int,
         triggerAtMillis: Long,

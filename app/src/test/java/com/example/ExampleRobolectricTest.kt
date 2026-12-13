@@ -3567,7 +3567,8 @@ class ExampleRobolectricTest {
       composeTestRule.onNodeWithTag("delete_backup_button_0").performScrollTo().performClick()
       composeTestRule.waitUntil(timeoutMillis = 5000L) {
         Thread.sleep(20)
-        runBlocking { com.example.utils.AppBackupManager.listLocalBackups(context).isEmpty() }
+        runBlocking { com.example.utils.AppBackupManager.listLocalBackups(context).isEmpty() } &&
+          composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("empty_backups_hint")).fetchSemanticsNodes().isNotEmpty()
       }
       composeTestRule.waitForIdle()
       composeTestRule.onNodeWithTag("empty_backups_hint").performScrollTo().assertIsDisplayed()
@@ -3578,6 +3579,236 @@ class ExampleRobolectricTest {
         }
       }
       kotlinx.coroutines.Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun testLoadNewDifferentThemesAndResetToInitialRestoresOriginalSchedule() = runBlocking {
+    val studyRepo = StudyProgramRepository(studyDao, customThemeDao = db.customStudyThemeDao())
+    studyRepo.ensureHorizonSeeded()
+    val currentMonthIdx = StudyProgramSeedData.getMonthIndex(
+      java.util.Calendar.getInstance().get(java.util.Calendar.YEAR),
+      java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
+    ).coerceAtLeast(0)
+
+    val initialSeedNormalized = StudyProgramSeedData.getInitialSeedThemeTitlesNormalized()
+    val upcomingBefore = studyDao.getSessionsByProfileOnce(StudyProgramSeedData.PROFILE_FAMILY)
+      .filter { !it.isCompleted && it.monthIndex >= currentMonthIdx }
+    assertTrue("Des séances à venir doivent exister", upcomingBefore.isNotEmpty())
+
+    // Ajouter une note personnelle sur la première séance à venir pour vérifier sa préservation
+    val firstTarget = upcomingBefore.first()
+    val originalFirstTheme = firstTarget.theme
+    studyRepo.updateNotes(firstTarget.id, "Note personnelle importante de la famille")
+
+    // 1. Charger de nouveaux thèmes variés différents du programme initial (lot 1)
+    val loadedBatch1 = studyRepo.loadNewDifferentThemes(
+      profileType = StudyProgramSeedData.PROFILE_FAMILY,
+      familyTypeCode = "couple",
+      childrenAges = emptyList(),
+      source = com.example.data.local.StudyThemePoolSource.ALL_VARIED,
+      rotationSeed = 1,
+      includePastAndCompleted = false,
+      keepExistingNotes = true,
+      currentMonthIndex = currentMonthIdx
+    )
+    assertTrue("Des nouveaux thèmes doivent être appliqués", loadedBatch1.isNotEmpty())
+    loadedBatch1.forEach { session ->
+      assertFalse(
+        "Le thème chargé '${session.theme}' ne doit pas figurer dans les thèmes initiaux",
+        initialSeedNormalized.contains(session.theme.trim().lowercase())
+      )
+      assertTrue("Chaque thème rechargé doit être marqué personnalisé", session.isCustomTheme)
+    }
+    val reloadedFirst = studyRepo.getSessionById(firstTarget.id)!!
+    assertTrue(
+      "La note personnelle existante doit être conservée",
+      reloadedFirst.notes.contains("Note personnelle importante de la famille")
+    )
+    assertTrue(
+      "Le plan ①②③ doit être inclus dans les notes du nouveau thème",
+      reloadedFirst.notes.contains("①")
+    )
+
+    // 2. Charger une 2e rotation : doit fournir des thèmes différents du lot 1 et toujours hors programme initial
+    val batch1Titles = loadedBatch1.map { it.theme.trim().lowercase() }.toSet()
+    val loadedBatch2 = studyRepo.loadNewDifferentThemes(
+      profileType = StudyProgramSeedData.PROFILE_FAMILY,
+      familyTypeCode = "couple",
+      childrenAges = emptyList(),
+      source = com.example.data.local.StudyThemePoolSource.PROPHETIC_AND_RESEARCH,
+      rotationSeed = 2,
+      includePastAndCompleted = false,
+      keepExistingNotes = true,
+      currentMonthIndex = currentMonthIdx
+    )
+    assertTrue(loadedBatch2.isNotEmpty())
+    loadedBatch2.forEach { session ->
+      assertFalse(initialSeedNormalized.contains(session.theme.trim().lowercase()))
+    }
+    val batch2Titles = loadedBatch2.map { it.theme.trim().lowercase() }.toSet()
+    assertTrue("La rotation doit renouveler les thèmes par rapport au lot 1", batch2Titles != batch1Titles)
+
+    // 3. Réinitialiser aux thèmes initiaux
+    val resetSessions = studyRepo.resetProgramThemesToInitial(
+      profileType = StudyProgramSeedData.PROFILE_FAMILY,
+      familyTypeCode = "couple",
+      childrenAges = emptyList(),
+      includePastAndCompleted = false,
+      keepExistingNotes = false,
+      currentMonthIndex = currentMonthIdx
+    )
+    assertTrue(resetSessions.isNotEmpty())
+    val restoredFirst = studyRepo.getSessionById(firstTarget.id)!!
+    assertEquals("Le thème initial exact doit être restauré", originalFirstTheme, restoredFirst.theme)
+    assertFalse("isCustomTheme doit redevenir false après réinitialisation", restoredFirst.isCustomTheme)
+    assertEquals("Sans keepExistingNotes, les notes doivent être vidées", "", restoredFirst.notes)
+  }
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  @Test
+  @Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
+  fun testResetAndReloadThemesDialogWorkflowInCulteFamilialScreen() {
+    kotlinx.coroutines.Dispatchers.setMain(UnconfinedTestDispatcher())
+    try {
+      val studyRepo = StudyProgramRepository(studyDao, customThemeDao = db.customStudyThemeDao())
+      runBlocking { studyRepo.ensureHorizonSeeded() }
+      val vm = createTestVm { com.example.ui.study.CulteFamilialViewModel(studyRepo) }
+
+      composeTestRule.setContent {
+        com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+          com.example.ui.adaptive.AdaptiveWindowProvider {
+            com.example.ui.study.CulteFamilialScreen(viewModel = vm)
+          }
+        }
+      }
+
+      composeTestRule.waitUntil(timeoutMillis = 5000L) {
+        Thread.sleep(20)
+        !vm.uiState.value.isLoading && vm.uiState.value.monthGroups.isNotEmpty()
+      }
+      composeTestRule.waitForIdle()
+
+      val currentMonthIdx = StudyProgramSeedData.getMonthIndex(
+        java.util.Calendar.getInstance().get(java.util.Calendar.YEAR),
+        java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
+      ).coerceAtLeast(0)
+      val initialSeedNormalized = StudyProgramSeedData.getInitialSeedThemeTitlesNormalized()
+      val firstUpcomingInitial = runBlocking {
+        studyDao.getSessionsByProfileOnce(StudyProgramSeedData.PROFILE_FAMILY)
+          .first { !it.isCompleted && it.monthIndex >= currentMonthIdx }
+      }
+
+      // 1. Ouvrir la boîte de dialogue via le bouton rapide sur la carte d'idées
+      composeTestRule.onNodeWithTag("quick_reload_themes_button_${StudyProgramSeedData.PROFILE_FAMILY}")
+        .performScrollTo()
+        .performClick()
+      composeTestRule.waitForIdle()
+
+      composeTestRule.onNodeWithTag("reset_reload_themes_dialog").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("source_PROPHETIC_AND_RESEARCH_chip").performClick()
+      composeTestRule.onNodeWithTag("confirm_reset_reload_themes_button").performClick()
+
+      composeTestRule.waitUntil(timeoutMillis = 5000L) {
+        Thread.sleep(20)
+        val after = runBlocking { studyRepo.getSessionById(firstUpcomingInitial.id) }
+        after != null && !vm.uiState.value.isUpdatingThemes &&
+          after.theme != firstUpcomingInitial.theme
+      }
+      composeTestRule.waitForIdle()
+
+      val replacedSession = runBlocking { studyRepo.getSessionById(firstUpcomingInitial.id) }!!
+      assertFalse(
+        "Le nouveau thème affiché doit être différent du programme initial",
+        initialSeedNormalized.contains(replacedSession.theme.trim().lowercase())
+      )
+
+      // 2. Rouvrir via le panneau Options -> Nouveaux thèmes / Réinitialiser et réinitialiser à l'initial
+      composeTestRule.onNodeWithTag("toggle_study_controls_button_${StudyProgramSeedData.PROFILE_FAMILY}")
+        .performClick()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("reset_reload_themes_button_${StudyProgramSeedData.PROFILE_FAMILY}")
+        .performScrollTo()
+        .performClick()
+      composeTestRule.waitForIdle()
+
+      composeTestRule.onNodeWithTag("mode_reset_initial_themes_chip").performClick()
+      composeTestRule.onNodeWithTag("confirm_reset_reload_themes_button").performClick()
+
+      composeTestRule.waitUntil(timeoutMillis = 5000L) {
+        Thread.sleep(20)
+        val restored = runBlocking { studyRepo.getSessionById(firstUpcomingInitial.id) }
+        restored != null && !vm.uiState.value.isUpdatingThemes &&
+          restored.theme == firstUpcomingInitial.theme
+      }
+      composeTestRule.waitForIdle()
+
+      val restoredSession = runBlocking { studyRepo.getSessionById(firstUpcomingInitial.id) }!!
+      assertEquals(firstUpcomingInitial.theme, restoredSession.theme)
+    } finally {
+      kotlinx.coroutines.Dispatchers.resetMain()
+    }
+  }
+
+  @Test
+  fun testAllCatalogAndFreshThemesRespectFirestoreRuleLimits() = runBlocking {
+    val allEntries = com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES
+    assertTrue(allEntries.size >= 110)
+
+    // 1. Vérifier que les entrées longues (Spiritualité, Conduite, Difficultés) restent <= 400 car.
+    // tout en conservant leur lien direct complet et intact.
+    val longTitles = listOf("Spiritualité", "Conduite", "Difficultés")
+    longTitles.forEach { targetTitle ->
+      val entry = allEntries.first { it.title == targetTitle }
+      val idea = entry.toStudyThemeIdea()
+      val compactArticle = StudyProgramSeedData.buildCompactChosenArticle(
+        title = idea.title,
+        materials = idea.materials,
+        sourceUrl = idea.sourceUrl,
+        maxLength = 400
+      )
+      assertTrue(
+        "chosenArticle pour '$targetTitle' doit être <= 400 car. (actuel=${compactArticle.length})",
+        compactArticle.length <= 400
+      )
+      assertTrue(
+        "Le lien direct complet pour '$targetTitle' doit être préservé intact",
+        compactArticle.endsWith(idea.sourceUrl) && idea.sourceUrl.startsWith("https://")
+      )
+    }
+
+    // 2. Vérifier chaque entrée du catalogue + chaque rotation/source de nouveaux thèmes
+    val studyRepo = StudyProgramRepository(studyDao, customThemeDao = db.customStudyThemeDao())
+    studyRepo.ensureHorizonSeeded()
+    val currentMonthIdx = StudyProgramSeedData.getMonthIndex(
+      java.util.Calendar.getInstance().get(java.util.Calendar.YEAR),
+      java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
+    ).coerceAtLeast(0)
+
+    for (source in com.example.data.local.StudyThemePoolSource.entries) {
+      val updated = studyRepo.loadNewDifferentThemes(
+        profileType = StudyProgramSeedData.PROFILE_FAMILY,
+        familyTypeCode = "couple_with_children",
+        childrenAges = listOf(4, 9, 14),
+        source = source,
+        rotationSeed = source.ordinal + 1,
+        includePastAndCompleted = true,
+        keepExistingNotes = true,
+        currentMonthIndex = currentMonthIdx
+      )
+      assertTrue("Des séances doivent être mises à jour pour ${source.name}", updated.isNotEmpty())
+      updated.forEach { s ->
+        assertTrue("monthIndex hors limites pour ${s.id}", s.monthIndex in 0..600)
+        assertTrue("week hors limites pour ${s.id}", s.week in 1..5)
+        assertTrue("monthName invalide pour ${s.id}", s.monthName.length in 1..60)
+        assertTrue("mondayDateIso invalide pour ${s.id}", s.mondayDateIso.length in 8..20)
+        assertTrue("mondayDateShortFr invalide pour ${s.id}", s.mondayDateShortFr.length in 1..30)
+        assertTrue("objective invalide pour ${s.id}: '${s.objective}'", s.objective.length in 1..80)
+        assertTrue("theme invalide pour ${s.id}: '${s.theme}'", s.theme.length in 1..200)
+        assertTrue("references > 300 pour ${s.id}: ${s.references.length}", s.references.length <= 300)
+        assertTrue("chosenArticle > 400 pour ${s.id}: ${s.chosenArticle.length}", s.chosenArticle.length <= 400)
+        assertTrue("notes > 4000 pour ${s.id}: ${s.notes.length}", s.notes.length <= 4000)
+      }
     }
   }
 }
