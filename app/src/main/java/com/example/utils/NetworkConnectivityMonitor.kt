@@ -6,6 +6,9 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -23,12 +26,14 @@ data class NetworkStatus(
     val transport: ConnectivityTransport
 ) {
     val labelFr: String
-        get() = when {
-            !isOnline -> "Hors-ligne · Room"
-            transport == ConnectivityTransport.WIFI -> "En ligne (Wi-Fi)"
-            transport == ConnectivityTransport.CELLULAR -> "En ligne (Mobile)"
-            else -> "En ligne"
-        }
+        get() = localizedLabel(LanguagePreferences.currentLanguage)
+
+    fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when {
+        !isOnline -> txt("Hors-ligne · Room", "Offline · Room", "Sin conexión · Room", lang)
+        transport == ConnectivityTransport.WIFI -> txt("En ligne (Wi-Fi)", "Online (Wi-Fi)", "En línea (Wi-Fi)", lang)
+        transport == ConnectivityTransport.CELLULAR -> txt("En ligne (Mobile)", "Online (Mobile)", "En línea (Móvil)", lang)
+        else -> txt("En ligne", "Online", "En línea", lang)
+    }
 }
 
 object NetworkConnectivityMonitor {

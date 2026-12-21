@@ -9,6 +9,10 @@ import com.example.data.remote.ServiceLogDoc
 import com.example.data.remote.ServiceProfile
 import com.example.data.repository.FamilyAndCommunityRepository
 import com.example.data.repository.ServiceReportRepository
+import com.example.i18n.AppDateLocalization
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -216,7 +220,8 @@ data class ServiceReportUiState(
     val hasLoadedDraft: Boolean = false,
     val pendingSyncCount: Int = 0,
     val isSaving: Boolean = false,
-    val toastMessage: String? = null
+    val toastMessage: String? = null,
+    val language: AppLanguage = LanguagePreferences.currentLanguage
 )
 
 class ServiceReportViewModel(
@@ -224,11 +229,6 @@ class ServiceReportViewModel(
     private val serviceRepository: ServiceReportRepository,
     private val familyRepository: FamilyAndCommunityRepository? = null
 ) : ViewModel() {
-
-    private val monthNamesFr = listOf(
-        "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
-        "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"
-    )
 
     private val initialCal = Calendar.getInstance()
     private val _selectedYear = MutableStateFlow(initialCal.get(Calendar.YEAR))
@@ -247,7 +247,13 @@ class ServiceReportViewModel(
 
     private val logsFlow = serviceRepository.observeServiceLogs(uid)
         .catch { e ->
-            _toastMessage.value = e.localizedMessage ?: "Erreur lors du chargement des heures."
+            val lang = LanguagePreferences.currentLanguage
+            _toastMessage.value = e.localizedMessage ?: txt(
+                "Erreur lors du chargement des heures.",
+                "Error loading hours.",
+                "Error al cargar las horas.",
+                lang
+            )
             emit(emptyList())
         }
 
@@ -270,12 +276,14 @@ class ServiceReportViewModel(
         combine(profileFlow, draftFlow, pendingSyncCountFlow) { profile, draftState, pendingCount ->
             Triple(profile, draftState, pendingCount)
         },
-        _selectedYear,
-        _selectedMonthZero,
+        combine(_selectedYear, _selectedMonthZero, LanguagePreferences.languageFlow) { year, monthZero, lang ->
+            Triple(year, monthZero, lang)
+        },
         combine(_isSaving, _toastMessage) { saving, toast -> saving to toast }
-    ) { logsAndReports, profileDraftPending, year, monthZero, meta ->
+    ) { logsAndReports, profileDraftPending, dateAndLang, meta ->
         val (allLogs, monthlyReports) = logsAndReports
         val (userProfile, draftState, pendingSyncCount) = profileDraftPending
+        val (year, monthZero, lang) = dateAndLang
         val monthKey = String.format(Locale.US, "%04d-%02d", year, monthZero + 1)
         val yearKey = String.format(Locale.US, "%04d", year)
         val monthLogs = allLogs.filter { it.monthKey == monthKey }
@@ -310,7 +318,7 @@ class ServiceReportViewModel(
             selectedYear = year,
             selectedMonthZero = monthZero,
             monthKey = monthKey,
-            monthLabelFr = "${monthNamesFr[monthZero]} $year",
+            monthLabelFr = AppDateLocalization.formatMonthYear(year, monthZero, lang),
             serviceProfile = profile,
             monthLogs = monthLogs,
             monthlyMinutesTotal = rawMonthlyMinutes,
@@ -322,7 +330,8 @@ class ServiceReportViewModel(
             hasLoadedDraft = draftState.hasLoaded,
             pendingSyncCount = pendingSyncCount,
             isSaving = meta.first,
-            toastMessage = meta.second
+            toastMessage = meta.second,
+            language = lang
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -336,7 +345,12 @@ class ServiceReportViewModel(
                 initialCal.get(Calendar.YEAR),
                 initialCal.get(Calendar.MONTH) + 1
             ),
-            monthLabelFr = "${monthNamesFr[initialCal.get(Calendar.MONTH)]} ${initialCal.get(Calendar.YEAR)}"
+            monthLabelFr = AppDateLocalization.formatMonthYear(
+                initialCal.get(Calendar.YEAR),
+                initialCal.get(Calendar.MONTH),
+                LanguagePreferences.currentLanguage
+            ),
+            language = LanguagePreferences.currentLanguage
         )
     )
 
@@ -423,13 +437,24 @@ class ServiceReportViewModel(
 
     fun changeServiceProfile(profile: ServiceProfile) {
         val repo = familyRepository ?: return
+        val lang = LanguagePreferences.currentLanguage
         viewModelScope.launch {
             _isSaving.value = true
             val res = repo.updateServiceProfile(profile.code)
             _toastMessage.value = if (res.isSuccess) {
-                "Profil mis à jour : ${profile.labelFr}"
+                txt(
+                    "Profil mis à jour : ${profile.localizedLabel(lang)}",
+                    "Profile updated: ${profile.localizedLabel(lang)}",
+                    "Perfil actualizado: ${profile.localizedLabel(lang)}",
+                    lang
+                )
             } else {
-                res.exceptionOrNull()?.localizedMessage ?: "Erreur lors du changement de profil."
+                res.exceptionOrNull()?.localizedMessage ?: txt(
+                    "Erreur lors du changement de profil.",
+                    "Error changing profile.",
+                    "Error al cambiar de perfil.",
+                    lang
+                )
             }
             _isSaving.value = false
         }
@@ -438,6 +463,7 @@ class ServiceReportViewModel(
     fun updateBibleStudiesCount(newCount: Int) {
         val clamped = newCount.coerceIn(0, 200)
         val monthKey = currentMonthKey()
+        val lang = LanguagePreferences.currentLanguage
         viewModelScope.launch {
             val res = serviceRepository.setMonthlyBibleStudiesCount(
                 monthKey = monthKey,
@@ -446,7 +472,12 @@ class ServiceReportViewModel(
             )
             if (res.isFailure) {
                 _toastMessage.value = res.exceptionOrNull()?.localizedMessage
-                    ?: "Impossible d'enregistrer le nombre de cours bibliques."
+                    ?: txt(
+                        "Impossible d'enregistrer le nombre de cours bibliques.",
+                        "Unable to save the number of Bible studies.",
+                        "No se pudo guardar el número de cursos bíblicos.",
+                        lang
+                    )
             }
         }
     }
@@ -459,6 +490,7 @@ class ServiceReportViewModel(
         note: String
     ) {
         val totalMinutes = (hours.coerceAtLeast(0) * 60 + minutes.coerceIn(0, 59)).coerceAtLeast(1)
+        val lang = LanguagePreferences.currentLanguage
         viewModelScope.launch {
             _isSaving.value = true
             val res = serviceRepository.addServiceLog(
@@ -469,19 +501,37 @@ class ServiceReportViewModel(
                 uidOverride = uid
             )
             _toastMessage.value = if (res.isSuccess) {
-                "Heures enregistrées (${activityType.labelFr} : ${formatMinutesFr(totalMinutes)})"
+                val formatted = formatMinutes(totalMinutes, lang)
+                val actLabel = activityType.localizedLabel(lang)
+                txt(
+                    "Heures enregistrées ($actLabel : $formatted)",
+                    "Hours saved ($actLabel: $formatted)",
+                    "Horas guardadas ($actLabel: $formatted)",
+                    lang
+                )
             } else {
-                res.exceptionOrNull()?.localizedMessage ?: "Impossible d'ajouter les heures."
+                res.exceptionOrNull()?.localizedMessage ?: txt(
+                    "Impossible d'ajouter les heures.",
+                    "Unable to add hours.",
+                    "No se pudieron añadir las horas.",
+                    lang
+                )
             }
             _isSaving.value = false
         }
     }
 
     fun deleteServiceLog(logId: String) {
+        val lang = LanguagePreferences.currentLanguage
         viewModelScope.launch {
             val res = serviceRepository.deleteServiceLog(logId, uidOverride = uid)
             if (res.isFailure) {
-                _toastMessage.value = res.exceptionOrNull()?.localizedMessage ?: "Erreur lors de la suppression."
+                _toastMessage.value = res.exceptionOrNull()?.localizedMessage ?: txt(
+                    "Erreur lors de la suppression.",
+                    "Error deleting entry.",
+                    "Error al eliminar el registro.",
+                    lang
+                )
             }
         }
     }
@@ -498,16 +548,48 @@ class ServiceReportViewModel(
     }
 
     fun buildMonthlyReportText(
-        bibleStudiesCountOverride: Int? = null
+        bibleStudiesCountOverride: Int? = null,
+        lang: AppLanguage = LanguagePreferences.currentLanguage
     ): String {
         val state = uiState.value
         val d = state.dashboard
         val studies = (bibleStudiesCountOverride ?: state.bibleStudiesCount).coerceAtLeast(0)
+        val monthLabel = AppDateLocalization.formatMonthYear(state.selectedYear, state.selectedMonthZero, lang)
+        val preachingStr = formatReportHours(d.predicationMinutes, lang)
+        val creditStr = formatReportHours(d.validatedCreditMinutes, lang)
         return buildString {
-            appendLine("Rapport de prédication — ${state.monthLabelFr}")
-            appendLine("Heures : ${formatReportHoursFr(d.predicationMinutes)}")
-            appendLine("Cours bibliques donnés pendant le mois : $studies")
-            append("Crédit d'heures : ${formatReportHoursFr(d.validatedCreditMinutes)}")
+            appendLine(
+                txt(
+                    "Rapport de prédication — $monthLabel",
+                    "Field Service Report — $monthLabel",
+                    "Informe de servicio — $monthLabel",
+                    lang
+                )
+            )
+            appendLine(
+                txt(
+                    "Heures : $preachingStr",
+                    "Hours: $preachingStr",
+                    "Horas: $preachingStr",
+                    lang
+                )
+            )
+            appendLine(
+                txt(
+                    "Cours bibliques donnés pendant le mois : $studies",
+                    "Bible studies conducted this month: $studies",
+                    "Cursos bíblicos dirigidos durante el mes: $studies",
+                    lang
+                )
+            )
+            append(
+                txt(
+                    "Crédit d'heures : $creditStr",
+                    "Hour credit: $creditStr",
+                    "Crédito de horas: $creditStr",
+                    lang
+                )
+            )
         }.trim()
     }
 
@@ -526,6 +608,24 @@ class ServiceReportViewModel(
             }
         }
 
+        fun formatMinutes(
+            totalMinutes: Int,
+            lang: AppLanguage = LanguagePreferences.currentLanguage
+        ): String {
+            val h = totalMinutes / 60
+            val m = totalMinutes % 60
+            val minSuffix = when (lang) {
+                AppLanguage.FRENCH -> "min"
+                AppLanguage.ENGLISH -> "m"
+                AppLanguage.SPANISH -> "min"
+            }
+            return when {
+                h > 0 && m > 0 -> "${h}h ${m}$minSuffix"
+                h > 0 -> "${h}h"
+                else -> "${m}$minSuffix"
+            }
+        }
+
         fun formatReportHoursFr(totalMinutes: Int): String {
             val safe = totalMinutes.coerceAtLeast(0)
             val h = safe / 60
@@ -535,6 +635,26 @@ class ServiceReportViewModel(
                 h > 0 && m > 0 -> "${h}h ${m}min"
                 h > 0 -> "${h}h"
                 else -> "${m}min"
+            }
+        }
+
+        fun formatReportHours(
+            totalMinutes: Int,
+            lang: AppLanguage = LanguagePreferences.currentLanguage
+        ): String {
+            val safe = totalMinutes.coerceAtLeast(0)
+            val h = safe / 60
+            val m = safe % 60
+            val minSuffix = when (lang) {
+                AppLanguage.FRENCH -> "min"
+                AppLanguage.ENGLISH -> "m"
+                AppLanguage.SPANISH -> "min"
+            }
+            return when {
+                safe == 0 -> "0h"
+                h > 0 && m > 0 -> "${h}h ${m}$minSuffix"
+                h > 0 -> "${h}h"
+                else -> "${m}$minSuffix"
             }
         }
     }

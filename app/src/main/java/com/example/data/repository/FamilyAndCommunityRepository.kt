@@ -13,6 +13,7 @@ import com.example.data.remote.OperationType
 import com.example.data.remote.PersonalSessionDoc
 import com.example.data.remote.UserProfileDoc
 import com.example.data.remote.handleFirestoreError
+import com.example.i18n.txt
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -26,11 +27,14 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class FamilyAndCommunityRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
 ) {
+    private val verifiedFamilyMemberships = ConcurrentHashMap.newKeySet<String>()
+
     constructor(context: Context) : this(
         db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -39,7 +43,13 @@ class FamilyAndCommunityRepository(
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid
-            ?: throw IllegalStateException("L'utilisateur doit être connecté avec Google pour accéder au cloud.")
+            ?: throw IllegalStateException(
+                txt(
+                    "L'utilisateur doit être connecté avec Google pour accéder au cloud.",
+                    "You must sign in with Google to access cloud sync.",
+                    "Debes iniciar sesión con Google para acceder a la nube."
+                )
+            )
     }
 
     fun observeUserProfile(uid: String): Flow<UserProfileDoc?> {
@@ -112,7 +122,13 @@ class FamilyAndCommunityRepository(
                 val famRef = db.collection("families").document(generatedCode)
                 val famPayload = mapOf(
                     "ownerId" to uid,
-                    "familyName" to familyName.ifBlank { "Foyer de ${displayName.take(30)}" },
+                    "familyName" to familyName.ifBlank {
+                        txt(
+                            "Foyer de ${displayName.take(30)}",
+                            "${displayName.take(30)}'s Household",
+                            "Hogar de ${displayName.take(30)}"
+                        )
+                    },
                     "familyType" to familyType,
                     "childrenCount" to childrenAges.size,
                     "childrenAges" to childrenAges,
@@ -127,7 +143,9 @@ class FamilyAndCommunityRepository(
 
             val existingDoc = db.collection("users").document(uid).get().await()
             val userRef = db.collection("users").document(uid)
-            val safeName = displayName.ifBlank { "Frère / Sœur" }.take(80)
+            val safeName = displayName.ifBlank {
+                txt("Frère / Sœur", "Brother / Sister", "Hermano / Hermana")
+            }.take(80)
 
             if (!existingDoc.exists()) {
                 val payload = mapOf(
@@ -208,7 +226,7 @@ class FamilyAndCommunityRepository(
             if (isOwner && familyId.isNotBlank()) {
                 db.collection("families").document(familyId).update(
                     mapOf(
-                        "familyName" to familyName.ifBlank { "Mon Foyer" }.take(80),
+                        "familyName" to familyName.ifBlank { txt("Mon Foyer", "My Household", "Mi Hogar") }.take(80),
                         "familyType" to familyType,
                         "childrenCount" to childrenAges.size,
                         "childrenAges" to childrenAges,
@@ -302,71 +320,186 @@ class FamilyAndCommunityRepository(
         )
     }
 
-    private suspend fun getDocumentSnapshotPreferServer(docRef: com.google.firebase.firestore.DocumentReference): DocumentSnapshot {
-        return try {
-            docRef.get(Source.SERVER).await()
+    private fun sanitizeFirestoreDocId(rawId: String, fallback: String): String {
+        val cleaned = rawId.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+        return cleaned.ifBlank { fallback }
+    }
+
+    private suspend fun ensureFamilyHouseholdReady(
+        familyId: String,
+        uid: String,
+        userProfile: UserProfileDoc? = null
+    ) {
+        if (familyId.isBlank()) return
+        val cacheKey = "$familyId:$uid"
+        if (verifiedFamilyMemberships.contains(cacheKey)) return
+
+        val famRef = db.collection("families").document(familyId)
+        try {
+            val snap = famRef.get(Source.SERVER).await()
+            if (snap.exists()) {
+                val members = (snap.get("members") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+                if (uid in members) {
+                    verifiedFamilyMemberships.add(cacheKey)
+                    return
+                }
+                famRef.update(
+                    mapOf(
+                        "members" to FieldValue.arrayUnion(uid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                verifiedFamilyMemberships.add(cacheKey)
+                return
+            }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            docRef.get().await()
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                try {
+                    famRef.update(
+                        mapOf(
+                            "members" to FieldValue.arrayUnion(uid),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    verifiedFamilyMemberships.add(cacheKey)
+                    return
+                } catch (joinErr: CancellationException) {
+                    throw joinErr
+                } catch (joinErr: FirebaseFirestoreException) {
+                    if (joinErr.code != FirebaseFirestoreException.Code.NOT_FOUND) {
+                        throw joinErr
+                    }
+                    // Document families/{familyId} absent sur le serveur : recréation si propriétaire légitime
+                }
+            } else if (e.code == FirebaseFirestoreException.Code.UNAVAILABLE) {
+                return
+            }
+        }
+
+        val canProvisionMissingFamily = userProfile == null ||
+            userProfile.familyRole == "owner" ||
+            familyId.startsWith("FAM_${uid.take(6).uppercase()}")
+        if (canProvisionMissingFamily) {
+            val displayName = userProfile?.displayName?.ifBlank {
+                txt("Foyer", "Household", "Hogar")
+            } ?: txt("Foyer", "Household", "Hogar")
+            val safeFamilyType = userProfile?.familyType?.takeIf {
+                it in setOf("single", "couple", "couple_with_children", "single_parent")
+            } ?: "couple"
+            val safeAges = if (safeFamilyType == "couple_with_children" || safeFamilyType == "single_parent") {
+                (userProfile?.childrenAges ?: emptyList()).take(20)
+            } else {
+                emptyList()
+            }
+            val famPayload = mapOf(
+                "ownerId" to uid,
+                "familyName" to txt(
+                    "Foyer de ${displayName.take(30)}",
+                    "${displayName.take(30)}'s Household",
+                    "Hogar de ${displayName.take(30)}"
+                ).take(80),
+                "familyType" to safeFamilyType,
+                "childrenCount" to safeAges.size,
+                "childrenAges" to safeAges,
+                "members" to listOf(uid),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            famRef.set(famPayload).await()
+            verifiedFamilyMemberships.add(cacheKey)
         }
     }
 
     suspend fun syncFamilySession(
         familyId: String,
         memberUids: List<String>,
-        session: StudySessionEntity
+        session: StudySessionEntity,
+        userProfile: UserProfileDoc? = null
     ): Result<Unit> {
         val uid = requireUserId()
         if (familyId.isBlank()) return Result.success(Unit)
+        val safeDocId = sanitizeFirestoreDocId(session.id, "family_${session.monthIndex}_${session.week}")
         val docRef = db.collection("families").document(familyId)
-            .collection("family_sessions").document(session.id)
+            .collection("family_sessions").document(safeDocId)
         val safeMembers = (memberUids + uid).distinct().take(12)
         val safe = sanitizeForFirestore(session)
 
+        val updatePayload = mapOf(
+            "memberUids" to safeMembers,
+            "monthIndex" to safe.monthIndex,
+            "week" to safe.week,
+            "monthName" to safe.monthName,
+            "mondayDateIso" to safe.mondayDateIso,
+            "mondayDateShortFr" to safe.mondayDateShortFr,
+            "objective" to safe.objective,
+            "theme" to safe.theme,
+            "references" to safe.references,
+            "chosenArticle" to safe.chosenArticle,
+            "notes" to safe.notes,
+            "isCompleted" to session.isCompleted,
+            "isCustomTheme" to session.isCustomTheme,
+            "updatedBy" to uid,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        val createPayload = updatePayload + mapOf(
+            "familyId" to familyId,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+
         return try {
-            val snap = getDocumentSnapshotPreferServer(docRef)
-            if (!snap.exists()) {
-                val payload = mapOf(
-                    "familyId" to familyId,
-                    "memberUids" to safeMembers,
-                    "monthIndex" to safe.monthIndex,
-                    "week" to safe.week,
-                    "monthName" to safe.monthName,
-                    "mondayDateIso" to safe.mondayDateIso,
-                    "mondayDateShortFr" to safe.mondayDateShortFr,
-                    "objective" to safe.objective,
-                    "theme" to safe.theme,
-                    "references" to safe.references,
-                    "chosenArticle" to safe.chosenArticle,
-                    "notes" to safe.notes,
-                    "isCompleted" to session.isCompleted,
-                    "isCustomTheme" to session.isCustomTheme,
-                    "updatedBy" to uid,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(payload).await()
-            } else {
-                docRef.update(
-                    mapOf(
-                        "memberUids" to safeMembers,
-                        "monthIndex" to safe.monthIndex,
-                        "week" to safe.week,
-                        "monthName" to safe.monthName,
-                        "mondayDateIso" to safe.mondayDateIso,
-                        "mondayDateShortFr" to safe.mondayDateShortFr,
-                        "objective" to safe.objective,
-                        "theme" to safe.theme,
-                        "references" to safe.references,
-                        "chosenArticle" to safe.chosenArticle,
-                        "notes" to safe.notes,
-                        "isCompleted" to session.isCompleted,
-                        "isCustomTheme" to session.isCustomTheme,
-                        "updatedBy" to uid,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            ensureFamilyHouseholdReady(familyId, uid, userProfile)
+
+            val serverExists: Boolean? = try {
+                docRef.get(Source.SERVER).await().exists()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+
+            when (serverExists) {
+                true -> docRef.update(updatePayload).await()
+                false -> {
+                    try {
+                        docRef.set(createPayload).await()
+                    } catch (setErr: FirebaseFirestoreException) {
+                        if (setErr.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                            setErr.code == FirebaseFirestoreException.Code.ALREADY_EXISTS
+                        ) {
+                            docRef.update(updatePayload).await()
+                        } else {
+                            throw setErr
+                        }
+                    }
+                }
+                null -> {
+                    val cachedExists = runCatching { docRef.get(Source.CACHE).await().exists() }.getOrDefault(false)
+                    if (cachedExists) {
+                        try {
+                            docRef.update(updatePayload).await()
+                        } catch (updErr: FirebaseFirestoreException) {
+                            if (updErr.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                                docRef.set(createPayload).await()
+                            } else {
+                                throw updErr
+                            }
+                        }
+                    } else {
+                        try {
+                            docRef.set(createPayload).await()
+                        } catch (setErr: FirebaseFirestoreException) {
+                            if (setErr.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                                setErr.code == FirebaseFirestoreException.Code.ALREADY_EXISTS
+                            ) {
+                                docRef.update(updatePayload).await()
+                            } else {
+                                throw setErr
+                            }
+                        }
+                    }
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -426,48 +559,78 @@ class FamilyAndCommunityRepository(
 
     suspend fun syncPersonalSession(session: StudySessionEntity): Result<Unit> {
         val uid = requireUserId()
+        val safeDocId = sanitizeFirestoreDocId(session.id, "personal_${session.monthIndex}_${session.week}")
         val docRef = db.collection("users").document(uid)
-            .collection("personal_sessions").document(session.id)
+            .collection("personal_sessions").document(safeDocId)
         val safe = sanitizeForFirestore(session)
+        val updatePayload = mapOf(
+            "monthIndex" to safe.monthIndex,
+            "week" to safe.week,
+            "monthName" to safe.monthName,
+            "mondayDateIso" to safe.mondayDateIso,
+            "mondayDateShortFr" to safe.mondayDateShortFr,
+            "objective" to safe.objective,
+            "theme" to safe.theme,
+            "references" to safe.references,
+            "chosenArticle" to safe.chosenArticle,
+            "notes" to safe.notes,
+            "isCompleted" to session.isCompleted,
+            "isCustomTheme" to session.isCustomTheme,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        val createPayload = updatePayload + mapOf(
+            "userId" to uid,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
         return try {
-            val snap = getDocumentSnapshotPreferServer(docRef)
-            if (!snap.exists()) {
-                val payload = mapOf(
-                    "userId" to uid,
-                    "monthIndex" to safe.monthIndex,
-                    "week" to safe.week,
-                    "monthName" to safe.monthName,
-                    "mondayDateIso" to safe.mondayDateIso,
-                    "mondayDateShortFr" to safe.mondayDateShortFr,
-                    "objective" to safe.objective,
-                    "theme" to safe.theme,
-                    "references" to safe.references,
-                    "chosenArticle" to safe.chosenArticle,
-                    "notes" to safe.notes,
-                    "isCompleted" to session.isCompleted,
-                    "isCustomTheme" to session.isCustomTheme,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(payload).await()
-            } else {
-                docRef.update(
-                    mapOf(
-                        "monthIndex" to safe.monthIndex,
-                        "week" to safe.week,
-                        "monthName" to safe.monthName,
-                        "mondayDateIso" to safe.mondayDateIso,
-                        "mondayDateShortFr" to safe.mondayDateShortFr,
-                        "objective" to safe.objective,
-                        "theme" to safe.theme,
-                        "references" to safe.references,
-                        "chosenArticle" to safe.chosenArticle,
-                        "notes" to safe.notes,
-                        "isCompleted" to session.isCompleted,
-                        "isCustomTheme" to session.isCustomTheme,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            val serverExists: Boolean? = try {
+                docRef.get(Source.SERVER).await().exists()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            when (serverExists) {
+                true -> docRef.update(updatePayload).await()
+                false -> {
+                    try {
+                        docRef.set(createPayload).await()
+                    } catch (setErr: FirebaseFirestoreException) {
+                        if (setErr.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                            setErr.code == FirebaseFirestoreException.Code.ALREADY_EXISTS
+                        ) {
+                            docRef.update(updatePayload).await()
+                        } else {
+                            throw setErr
+                        }
+                    }
+                }
+                null -> {
+                    val cachedExists = runCatching { docRef.get(Source.CACHE).await().exists() }.getOrDefault(false)
+                    if (cachedExists) {
+                        try {
+                            docRef.update(updatePayload).await()
+                        } catch (updErr: FirebaseFirestoreException) {
+                            if (updErr.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                                docRef.set(createPayload).await()
+                            } else {
+                                throw updErr
+                            }
+                        }
+                    } else {
+                        try {
+                            docRef.set(createPayload).await()
+                        } catch (setErr: FirebaseFirestoreException) {
+                            if (setErr.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                                setErr.code == FirebaseFirestoreException.Code.ALREADY_EXISTS
+                            ) {
+                                docRef.update(updatePayload).await()
+                            } else {
+                                throw setErr
+                            }
+                        }
+                    }
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -556,11 +719,11 @@ class FamilyAndCommunityRepository(
         val docRef = db.collection("community_themes").document()
         val payload = mapOf(
             "authorId" to uid,
-            "authorName" to authorName.ifBlank { "Membre" }.take(80),
+            "authorName" to authorName.ifBlank { txt("Membre", "Member", "Miembro") }.take(80),
             "title" to title.trim().take(160),
             "references" to references.trim().take(240),
             "material" to material.trim().ifBlank { references.trim() }.take(2000),
-            "category" to category.ifBlank { "Thème personnalisé" }.take(60),
+            "category" to category.ifBlank { txt("Thème personnalisé", "Custom Topic", "Tema personalizado") }.take(60),
             "targetAudience" to targetAudience,
             "status" to "pending",
             "reviewedBy" to "",

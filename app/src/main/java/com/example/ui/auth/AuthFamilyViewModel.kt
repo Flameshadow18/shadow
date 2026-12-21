@@ -9,6 +9,7 @@ import com.example.data.remote.ServiceProfile
 import com.example.data.remote.UserProfileDoc
 import com.example.data.repository.FamilyAndCommunityRepository
 import com.example.data.repository.StudyProgramRepository
+import com.example.i18n.txt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,7 +50,11 @@ class AuthFamilyViewModel(
     private val profileFlow = familyRepository.observeUserProfile(uid)
         .catch { e ->
             _isLoadingProfile.value = false
-            _errorMessage.value = e.localizedMessage ?: "Erreur lors du chargement du profil."
+            _errorMessage.value = e.localizedMessage ?: txt(
+                "Erreur lors du chargement du profil.",
+                "Error loading profile.",
+                "Error al cargar el perfil."
+            )
             emit(null)
         }
 
@@ -133,12 +138,24 @@ class AuthFamilyViewModel(
                         )
                     }
                 }
-                _successMessage.value = "Profil et programme familial enregistrés !"
+                _successMessage.value = txt(
+                    "Profil et programme familial enregistrés !",
+                    "Profile and family program saved!",
+                    "¡Perfil y programa familiar guardados!"
+                )
             }.onFailure { err ->
                 _errorMessage.value = when {
                     joinFamilyCode?.isNotBlank() == true ->
-                        "Code foyer introuvable ou accès refusé. Vérifiez le code FAM_... auprès de votre conjoint(e)."
-                    else -> err.localizedMessage ?: "Impossible d'enregistrer votre foyer."
+                        txt(
+                            "Code foyer introuvable ou accès refusé. Vérifiez le code FAM_... auprès de votre conjoint(e).",
+                            "Household code not found or access denied. Verify the FAM_... code with your spouse.",
+                            "Código de hogar no encontrado o acceso denegado. Verifica el código FAM_... con tu cónyuge."
+                        )
+                    else -> err.localizedMessage ?: txt(
+                        "Impossible d'enregistrer votre foyer.",
+                        "Unable to save your household.",
+                        "No se pudo guardar tu hogar."
+                    )
                 }
             }
             _isSaving.value = false
@@ -153,14 +170,30 @@ class AuthFamilyViewModel(
             result.onSuccess {
                 val goalSummary = when {
                     serviceProfile.hasAnnualGoal ->
-                        "${serviceProfile.monthlyGoalHours}h/mois · ${serviceProfile.annualGoalHours}h/an"
+                        txt(
+                            "${serviceProfile.monthlyGoalHours}h/mois · ${serviceProfile.annualGoalHours}h/an",
+                            "${serviceProfile.monthlyGoalHours}h/mo · ${serviceProfile.annualGoalHours}h/yr",
+                            "${serviceProfile.monthlyGoalHours}h/mes · ${serviceProfile.annualGoalHours}h/año"
+                        )
                     serviceProfile.monthlyGoalHours > 0 ->
-                        "${serviceProfile.monthlyGoalHours}h/mois"
-                    else -> "Suivi libre"
+                        txt(
+                            "${serviceProfile.monthlyGoalHours}h/mois",
+                            "${serviceProfile.monthlyGoalHours}h/mo",
+                            "${serviceProfile.monthlyGoalHours}h/mes"
+                        )
+                    else -> txt("Suivi libre", "Flexible tracking", "Seguimiento libre")
                 }
-                _successMessage.value = "Profil de prédication enregistré : ${serviceProfile.labelFr} ($goalSummary)"
+                _successMessage.value = txt(
+                    "Profil de prédication enregistré : ${serviceProfile.localizedLabel()} ($goalSummary)",
+                    "Ministry profile saved: ${serviceProfile.localizedLabel()} ($goalSummary)",
+                    "Perfil de predicación guardado: ${serviceProfile.localizedLabel()} ($goalSummary)"
+                )
             }.onFailure { err ->
-                _errorMessage.value = err.localizedMessage ?: "Échec de la mise à jour du profil de prédication."
+                _errorMessage.value = err.localizedMessage ?: txt(
+                    "Échec de la mise à jour du profil de prédication.",
+                    "Failed to update ministry profile.",
+                    "Error al actualizar el perfil de predicación."
+                )
             }
             _isSaving.value = false
         }
@@ -205,9 +238,17 @@ class AuthFamilyViewModel(
                         )
                     }
                 }
-                _successMessage.value = "Paramètres enregistrés et programme adapté !"
+                _successMessage.value = txt(
+                    "Paramètres enregistrés et programme adapté !",
+                    "Settings saved and program tailored!",
+                    "¡Ajustes guardados y programa adaptado!"
+                )
             }.onFailure { err ->
-                _errorMessage.value = err.localizedMessage ?: "Échec de la mise à jour."
+                _errorMessage.value = err.localizedMessage ?: txt(
+                    "Échec de la mise à jour.",
+                    "Update failed.",
+                    "Error al actualizar."
+                )
             }
             _isSaving.value = false
         }

@@ -13,7 +13,11 @@ import com.example.data.remote.JwOrgAgentSearchService
 import com.example.data.remote.JwOrgSearchReport
 import com.example.data.remote.JwOrgVerifiedSource
 import com.example.data.repository.StudyProgramRepository
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import com.google.firebase.Firebase
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FinishReason
@@ -35,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "JwOrgAgentViewModel"
 
@@ -61,7 +66,8 @@ data class JwOrgAgentUiState(
     val lastError: String? = null,
     val lastPromptForRetry: String? = null,
     val isOnline: Boolean = true,
-    val savedCustomThemes: List<CustomStudyThemeEntity> = emptyList()
+    val savedCustomThemes: List<CustomStudyThemeEntity> = emptyList(),
+    val language: AppLanguage = LanguagePreferences.currentLanguage
 )
 
 class JwOrgAgentViewModel(
@@ -69,55 +75,89 @@ class JwOrgAgentViewModel(
     private val searchService: JwOrgAgentSearchService = JwOrgAgentSearchService()
 ) : ViewModel() {
 
-    private val agentSystemInstruction: Content by lazy {
-        content {
-            text(
-                """
+    private val primaryModels = ConcurrentHashMap<AppLanguage, GenerativeModel>()
+    private val fastFallbackModels = ConcurrentHashMap<AppLanguage, GenerativeModel>()
+
+    private fun systemInstructionFor(lang: AppLanguage): Content = content {
+        val textContent = when (lang) {
+            AppLanguage.FRENCH -> """
                 Tu es l'assistant biblique de « Culte & Étude », basé STRICTEMENT sur jw.org et https://wol.jw.org/fr/wol/h/r30/lp-f (wol.jw.org).
                 RÈGLES ABSOLUES :
+                - Réponds TOUJOURS en français clair et chaleureux.
                 - Appuie-toi uniquement sur les sources jw.org et wol.jw.org vérifiées fournies dans le contexte (ou les tours précédents). Ne cite aucun autre site.
                 - N'invente jamais d'URL, de titre, de revue ni de verset absent des sources fournies.
-                - IMPÉRATIF DE DURÉE : CHAQUE thème d'étude proposé (trouvé sur jw.org ou sur wol.jw.org/fr/wol/h/r30/lp-f) DOIT permettre de faire AU MOINS 1 HEURE d'étude (60 minutes minimum, ex. 1 h 00, 1 h 15 ou 1 h 30), jamais moins de 60 minutes.
-                - Structure chaque thème en étapes minutées totalisant au moins 60 minutes (lecture biblique approfondie, étude de la ressource jw.org/wol.jw.org, recherches croisées sur https://wol.jw.org/fr/wol/h/r30/lp-f dans Étude perspicace / Index, discussion ou atelier pratique, synthèse et prière).
-                - Paraphrase brièvement en français clair et chaleureux.
+                - IMPÉRATIF DE DURÉE : CHAQUE thème d'étude proposé (trouvé sur jw.org ou sur wol.jw.org) DOIT permettre de faire AU MOINS 1 HEURE d'étude (60 minutes minimum, ex. 1 h 00, 1 h 15 ou 1 h 30), jamais moins de 60 minutes.
+                - Structure chaque thème en étapes minutées totalisant au moins 60 minutes (lecture biblique approfondie, étude de la ressource jw.org/wol.jw.org, recherches croisées sur wol.jw.org dans Étude perspicace / Index, discussion ou atelier pratique, synthèse et prière).
                 - Si aucune source jw.org / wol.jw.org ne correspond, dis-le honnêtement sans inventer et propose 2 à 3 mots-clés `site:jw.org` et `site:wol.jw.org`.
 
                 FORMAT CONCIS (utilise `### N. Titre exact` pour chaque thème ; 1 ligne courte par élément sans répéter l'URL dans chaque étape) :
                 - Culte en famille : 3 thèmes (2 si mode « Culte & Étude »), chacun avec : Lien jw.org/wol.jw.org vérifié, Rubrique, Durée (minimum 1 h 00 / 60 min), Plan minuté (5 étapes concises ≥ 60 min incluant recherche sur wol.jw.org), Activité en famille, Tranche d'âge.
                 - Étude individuelle : 3 thèmes (2 si mode « Culte & Étude »), chacun avec : Lien jw.org/wol.jw.org vérifié, Durée (minimum 1 h 00 / 60 min), Objectif, Versets vérifiés, Plan minuté (5 étapes concises ≥ 60 min avec Étude perspicace / Index WOL), 3 questions de réflexion.
                 - Question de suivi : réponds directement et de manière concise d'après les sources jw.org et wol.jw.org vérifiées.
-                """.trimIndent()
+            """.trimIndent()
+            AppLanguage.ENGLISH -> """
+                You are the Bible study assistant for "Worship & Study", strictly grounded on jw.org and ${lang.wolHomeUrl} (wol.jw.org).
+                STRICT RULES:
+                - ALWAYS respond in clear, warm English.
+                - Rely solely on verified jw.org and wol.jw.org sources provided in context (or prior turns). Never cite any external website.
+                - Never invent URLs, titles, magazines, or scriptures not supported by the provided sources.
+                - DURATION REQUIREMENT: EVERY suggested study theme (from jw.org or wol.jw.org) MUST support AT LEAST 1 HOUR of study (60 minutes minimum, e.g., 1 hr 00 min / 60 min, 1 hr 15 min, or 1 hr 30 min), never under 60 minutes.
+                - Structure every theme into timed steps totaling at least 60 minutes (Bible reading, main jw.org/wol.jw.org resource study, cross-reference research on wol.jw.org using Insight / Index, family discussion or workshop, summary & prayer).
+                - If no jw.org / wol.jw.org source matches, say so honestly without inventing and suggest 2–3 `site:jw.org` and `site:wol.jw.org` keywords.
+
+                CONCISE FORMAT (use `### N. Exact Title` for each theme; 1 short line per item without repeating the URL in every step):
+                - Family Worship: 3 themes (2 if mode is "Worship & Study"), each with: Verified jw.org/wol.jw.org Link, Section, Duration (minimum 60 min / 1 hr), Timed Plan (5 concise steps ≥ 60 min including wol.jw.org research), Family Activity, Age Group.
+                - Personal Study: 3 themes (2 if mode is "Worship & Study"), each with: Verified jw.org/wol.jw.org Link, Duration (minimum 60 min / 1 hr), Objective, Verified Scriptures, Timed Plan (5 concise steps ≥ 60 min with Insight / WOL Index), 3 reflection questions.
+                - Follow-up questions: answer directly and concisely from the verified jw.org and wol.jw.org sources.
+            """.trimIndent()
+            AppLanguage.SPANISH -> """
+                Eres el asistente bíblico de «Adoración y Estudio», basado ESTRICTAMENTE en jw.org y ${lang.wolHomeUrl} (wol.jw.org).
+                REGLAS ABSOLUTAS:
+                - Responde SIEMPRE en español claro y cordial.
+                - Apóyate únicamente en las fuentes verificadas de jw.org y wol.jw.org incluidas en el contexto (o turnos anteriores). No cites ningún otro sitio web.
+                - Nunca inventes URL, títulos, revistas ni textos bíblicos ausentes en las fuentes proporcionadas.
+                - REQUISITO DE DURACIÓN: CADA tema de estudio propuesto (de jw.org o wol.jw.org) DEBE permitir AL MENOS 1 HORA de estudio (60 minutos mínimo, p. ej., 1 h 00, 1 h 15 o 1 h 30), nunca menos de 60 minutos.
+                - Estructura cada tema en pasos cronometrados que sumen al menos 60 minutos (lectura bíblica profunda, estudio del recurso en jw.org/wol.jw.org, investigación en wol.jw.org con Perspicacia / Índice, diálogo o taller práctico, resumen y oración).
+                - Si ninguna fuente de jw.org / wol.jw.org coincide, dilo con honestidad sin inventar y sugiere 2 o 3 palabras clave con `site:jw.org` y `site:wol.jw.org`.
+
+                FORMATO CONCISO (usa `### N. Título exacto` para cada tema; 1 línea corta por elemento sin repetir la URL en cada paso):
+                - Adoración en familia: 3 temas (2 si el modo es «Adoración y Estudio»), cada uno con: Enlace verificado jw.org/wol.jw.org, Sección, Duración (mínimo 1 h 00 / 60 min), Plan cronometrado (5 pasos concisos ≥ 60 min incluyendo búsqueda en wol.jw.org), Actividad en familia, Edad recomendada.
+                - Estudio personal: 3 temas (2 si el modo es «Adoración y Estudio»), cada uno con: Enlace verificado jw.org/wol.jw.org, Duración (mínimo 1 h 00 / 60 min), Objetivo, Textos bíblicos verificados, Plan cronometrado (5 pasos concisos ≥ 60 min con Perspicacia / Índice WOL), 3 preguntas de reflexión.
+                - Preguntas de seguimiento: responde directamente y de forma concisa según las fuentes verificadas de jw.org y wol.jw.org.
+            """.trimIndent()
+        }
+        text(textContent)
+    }
+
+    private fun primaryModelFor(lang: AppLanguage): GenerativeModel =
+        primaryModels.getOrPut(lang) {
+            Firebase.ai.generativeModel(
+                modelName = "gemini-4-hydrogen",
+                generationConfig = generationConfig {
+                    maxOutputTokens = 8192
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = ThinkingLevel.LOW
+                    }
+                },
+                systemInstruction = systemInstructionFor(lang),
+                requestOptions = RequestOptions(timeoutInMillis = 25_000L)
             )
         }
-    }
 
-    private val primaryModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
-            generationConfig = generationConfig {
-                maxOutputTokens = 8192
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
-                }
-            },
-            systemInstruction = agentSystemInstruction,
-            requestOptions = RequestOptions(timeoutInMillis = 45_000L)
-        )
-    }
-
-    private val fastFallbackModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
-            generationConfig = generationConfig {
-                maxOutputTokens = 8192
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
-                }
-            },
-            systemInstruction = agentSystemInstruction,
-            requestOptions = RequestOptions(timeoutInMillis = 35_000L)
-        )
-    }
+    private fun fastFallbackModelFor(lang: AppLanguage): GenerativeModel =
+        fastFallbackModels.getOrPut(lang) {
+            Firebase.ai.generativeModel(
+                modelName = "gemini-3.5-flash-lite",
+                generationConfig = generationConfig {
+                    maxOutputTokens = 8192
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = ThinkingLevel.MINIMAL
+                    }
+                },
+                systemInstruction = systemInstructionFor(lang),
+                requestOptions = RequestOptions(timeoutInMillis = 35_000L)
+            )
+        }
 
     private val _uiState = MutableStateFlow(JwOrgAgentUiState())
     val uiState: StateFlow<JwOrgAgentUiState> = _uiState.asStateFlow()
@@ -126,6 +166,11 @@ class JwOrgAgentViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             studyRepository.getCustomStudyThemes().collect { saved ->
                 _uiState.update { it.copy(savedCustomThemes = saved) }
+            }
+        }
+        viewModelScope.launch {
+            LanguagePreferences.languageFlow.collect { lang ->
+                _uiState.update { it.copy(language = lang) }
             }
         }
     }
@@ -232,6 +277,7 @@ class JwOrgAgentViewModel(
         }
 
         viewModelScope.launch(Dispatchers.IO) {
+            val activeLang = _uiState.value.language
             var searchReport: JwOrgSearchReport? = null
             try {
                 // 1. Strict jw.org-only search & page inspection (Room cache + live jw.org + catalog)
@@ -245,7 +291,8 @@ class JwOrgAgentViewModel(
                     familySummary = _uiState.value.familySummaryLabel,
                     childrenAges = _uiState.value.childrenAges,
                     cachedArticles = cachedArticles,
-                    isOnline = _uiState.value.isOnline
+                    isOnline = _uiState.value.isOnline,
+                    lang = activeLang
                 )
                 searchReport = report
 
@@ -271,20 +318,21 @@ class JwOrgAgentViewModel(
                     familySummary = _uiState.value.familySummaryLabel,
                     childrenAges = _uiState.value.childrenAges,
                     report = report,
-                    isOnline = _uiState.value.isOnline
+                    isOnline = _uiState.value.isOnline,
+                    lang = activeLang
                 )
 
                 val accumulated = StringBuilder()
                 var primaryFailure: Throwable? = null
 
                 try {
-                    val chat = primaryModel.startChat(history = historyForTurn)
-                    withTimeout(45_000L) {
+                    val chat = primaryModelFor(activeLang).startChat(history = historyForTurn)
+                    withTimeout(25_000L) {
                         chat.sendMessageStream(groundedPrompt).collect { chunk ->
                             val chunkText = chunk.text.orEmpty()
                             if (chunkText.isNotEmpty()) {
                                 accumulated.append(chunkText)
-                                val sanitizedPartial = sanitizeOnlyJwOrgUrls(accumulated.toString())
+                                val sanitizedPartial = sanitizeOnlyJwOrgUrls(accumulated.toString(), activeLang)
                                 _uiState.update { state ->
                                     state.copy(
                                         messages = state.messages.map { msg ->
@@ -319,11 +367,11 @@ class JwOrgAgentViewModel(
                 if (primaryFailure != null && accumulated.length < 120) {
                     Log.w(
                         TAG,
-                        "Primary gemini-3.8-flash stream stalled/failed (${primaryFailure.javaClass.simpleName}); falling back to unary gemini-3.5-flash-lite",
+                        "Primary gemini-4-hydrogen stream stalled/failed (${primaryFailure.javaClass.simpleName}); falling back to unary gemini-3.5-flash-lite",
                         primaryFailure
                     )
                     accumulated.clear()
-                    val fallbackChat = fastFallbackModel.startChat(history = historyForTurn)
+                    val fallbackChat = fastFallbackModelFor(activeLang).startChat(history = historyForTurn)
                     try {
                         val response = withTimeout(35_000L) {
                             fallbackChat.sendMessage(groundedPrompt)
@@ -345,14 +393,22 @@ class JwOrgAgentViewModel(
                     Log.w(TAG, "Primary stream ended early after receiving partial content (${accumulated.length} chars)", primaryFailure)
                 }
 
-                val sanitizedRaw = sanitizeOnlyJwOrgUrls(accumulated.toString()).trim()
+                val sanitizedRaw = sanitizeOnlyJwOrgUrls(accumulated.toString(), activeLang).trim()
                 if (sanitizedRaw.isBlank()) {
-                    throw IllegalStateException("Le modèle Gemini n'a renvoyé aucune réponse exploitable.")
+                    throw IllegalStateException(
+                        txt(
+                            "Le modèle Gemini n'a renvoyé aucune réponse exploitable.",
+                            "The model did not return a usable response.",
+                            "El modelo no devolvió ninguna respuesta utilizable.",
+                            activeLang
+                        )
+                    )
                 }
                 val finalText = enforceMinimumOneHourInMarkdown(
                     markdown = sanitizedRaw,
                     sources = report.sources,
-                    mode = effectiveMode
+                    mode = effectiveMode,
+                    lang = activeLang
                 )
 
                 _uiState.update { state ->
@@ -380,9 +436,10 @@ class JwOrgAgentViewModel(
                 if (recovered != null && readyReport != null) {
                     Log.w(TAG, "Recovered partial Gemini output after MAX_TOKENS (${recovered.length} chars)", e)
                     val finalText = enforceMinimumOneHourInMarkdown(
-                        markdown = sanitizeOnlyJwOrgUrls(recovered).trim(),
+                        markdown = sanitizeOnlyJwOrgUrls(recovered, activeLang).trim(),
                         sources = readyReport.sources,
-                        mode = effectiveMode
+                        mode = effectiveMode,
+                        lang = activeLang
                     )
                     _uiState.update { state ->
                         state.copy(
@@ -407,22 +464,42 @@ class JwOrgAgentViewModel(
                     Log.e(TAG, "Firebase AI generation stopped", e)
                     val reason = e.response.candidates.firstOrNull()?.finishReason
                     val errMsg = if (reason == FinishReason.MAX_TOKENS) {
-                        "La réponse a atteint la limite de longueur. Essayez une question plus ciblée."
+                        txt(
+                            "La réponse a atteint la limite de longueur. Essayez une question plus ciblée.",
+                            "The response reached the length limit. Try a more specific question.",
+                            "La respuesta alcanzó el límite de longitud. Pruebe una pregunta más específica.",
+                            activeLang
+                        )
                     } else {
-                        "La génération a été interrompue (${reason?.name ?: "sécurité"}). Reformulez votre demande."
+                        txt(
+                            "La génération a été interrompue (${reason?.name ?: "sécurité"}). Reformulez votre demande.",
+                            "Generation was stopped (${reason?.name ?: "safety"}). Please rephrase your request.",
+                            "La generación se interrumpió (${reason?.name ?: "seguridad"}). Reformule su consulta.",
+                            activeLang
+                        )
                     }
                     markAssistantError(assistantMsgId, errMsg, searchReport)
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Firebase AI generation timed out", e)
-                val errMsg = "La génération a expiré (réseau lent ou service momentanément saturé). Appuyez sur Réessayer."
+                val errMsg = txt(
+                    "La génération a expiré (réseau lent ou service momentanément saturé). Appuyez sur Réessayer.",
+                    "Generation timed out (slow network or service temporarily busy). Tap Retry.",
+                    "Se agotó el tiempo de generación (red lenta o servicio saturado). Pulse Reintentar.",
+                    activeLang
+                )
                 markAssistantError(assistantMsgId, errMsg, searchReport)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Firebase AI / jw.org agent failed", e)
                 val detail = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Erreur lors de l'appel à Gemini via Firebase AI Logic."
+                    ?: txt(
+                        "Erreur lors de l'appel à Gemini via Firebase AI Logic.",
+                        "Error calling Firebase AI Logic.",
+                        "Error al llamar a Firebase AI Logic.",
+                        activeLang
+                    )
                 markAssistantError(assistantMsgId, detail, searchReport)
             }
         }
@@ -486,9 +563,13 @@ class JwOrgAgentViewModel(
     private fun inferEffectiveMode(prompt: String, current: JwAgentStudyMode): JwAgentStudyMode {
         val lower = JwOrgAgentSearchService.normalizeText(prompt)
         val mentionsFamily = lower.contains("culte") || lower.contains("famille") ||
-            lower.contains("enfant") || lower.contains("ado") || lower.contains("couple")
+            lower.contains("family") || lower.contains("familia") ||
+            lower.contains("worship") || lower.contains("adoracion") ||
+            lower.contains("enfant") || lower.contains("child") || lower.contains("nino") ||
+            lower.contains("ado") || lower.contains("teen") || lower.contains("joven") ||
+            lower.contains("couple") || lower.contains("pareja")
         val mentionsPersonal = lower.contains("individuel") || lower.contains("personnelle") ||
-            lower.contains("personnel")
+            lower.contains("personnel") || lower.contains("personal") || lower.contains("individual")
         return when {
             mentionsFamily && mentionsPersonal -> JwAgentStudyMode.BOTH
             mentionsFamily -> JwAgentStudyMode.FAMILY_WORSHIP
@@ -503,59 +584,110 @@ class JwOrgAgentViewModel(
         familySummary: String,
         childrenAges: List<Int>,
         report: JwOrgSearchReport,
-        isOnline: Boolean
+        isOnline: Boolean,
+        lang: AppLanguage
     ): String {
         val agesInfo = if (childrenAges.isNotEmpty()) {
-            childrenAges.joinToString(", ") { "$it ans" }
+            childrenAges.joinToString(", ") {
+                txt("$it ans", "$it yrs", "$it años", lang)
+            }
         } else {
-            "Aucun enfant"
+            txt("Aucun enfant", "No children", "Sin hijos", lang)
         }
 
         val selectedSources = report.sources.take(5)
         val sourcesBlock = if (selectedSources.isEmpty()) {
-            """
-            AUCUNE SOURCE CORRESPONDANTE TROUVÉE SUR JW.ORG OU WOL.JW.ORG POUR CETTE REQUÊTE.
-            N'invente aucun thème, titre, URL ni texte biblique : indique les requêtes `site:jw.org` et `site:wol.jw.org/fr/wol/h/r30/lp-f` tentées et propose 2 à 3 mots-clés alternatifs.
-            """.trimIndent()
+            txt(
+                """
+                AUCUNE SOURCE CORRESPONDANTE TROUVÉE SUR JW.ORG OU WOL.JW.ORG POUR CETTE REQUÊTE.
+                N'invente aucun thème, titre, URL ni texte biblique : indique les requêtes `site:jw.org` et `site:wol.jw.org/fr/wol/h/r30/lp-f` tentées et propose 2 à 3 mots-clés alternatifs.
+                """.trimIndent(),
+                """
+                NO MATCHING SOURCE FOUND ON JW.ORG OR WOL.JW.ORG FOR THIS QUERY.
+                Do not invent any theme, title, URL, or Bible verse: show the `site:jw.org` and `site:wol.jw.org` queries tried and suggest 2–3 alternative keywords.
+                """.trimIndent(),
+                """
+                NO SE ENCONTRÓ NINGUNA FUENTE COINCIDENTE EN JW.ORG O WOL.JW.ORG PARA ESTA CONSULTA.
+                No inventes ningún tema, título, URL ni texto bíblico: indica las consultas `site:jw.org` y `site:wol.jw.org` probadas y sugiere 2 o 3 palabras clave alternativas.
+                """.trimIndent(),
+                lang
+            )
         } else {
             selectedSources.mapIndexed { idx, src ->
-                val versesStr = if (src.citedVerses.isNotEmpty()) src.citedVerses.joinToString(", ") else "Aucun verset extrait"
+                val versesStr = if (src.citedVerses.isNotEmpty()) {
+                    src.citedVerses.joinToString(", ")
+                } else {
+                    txt("Aucun verset extrait", "No extracted verses", "Sin textos extraídos", lang)
+                }
                 val isWol = JwOrgAgentSearchService.isWolJwOrgUrl(src.url)
                 val origin = when {
-                    isWol && src.isLiveVerified -> "wol.jw.org en ligne"
-                    isWol -> "wol.jw.org bibliothèque"
-                    src.isLiveVerified -> "jw.org en ligne"
-                    else -> "bibliothèque jw.org"
+                    isWol && src.isLiveVerified -> txt("wol.jw.org en ligne", "wol.jw.org online", "wol.jw.org en línea", lang)
+                    isWol -> txt("wol.jw.org bibliothèque", "wol.jw.org library", "wol.jw.org biblioteca", lang)
+                    src.isLiveVerified -> txt("jw.org en ligne", "jw.org online", "jw.org en línea", lang)
+                    else -> txt("bibliothèque jw.org", "jw.org library", "biblioteca jw.org", lang)
                 }
                 val durationMin = src.estimatedDurationMinutes.coerceAtLeast(MINIMUM_STUDY_DURATION_MINUTES)
+                val defaultPlanFallback = txt(
+                    "Programme structuré ≥ 60 min avec recherches croisées sur ${lang.wolHomeUrl}",
+                    "Structured plan ≥ 60 min with cross-references on ${lang.wolHomeUrl}",
+                    "Plan estructurado ≥ 60 min con investigación en ${lang.wolHomeUrl}",
+                    lang
+                )
                 """
                 [${idx + 1}] ${src.title}
                 URL : ${src.url}
-                Rubrique : ${src.sectionLabel} ($origin)
-                Durée d'étude minimale prévue : ${formatDurationLabelFr(durationMin)}
-                Résumé : ${src.snippet.take(220)}
-                Plan : ${src.studyPlanHint.take(180).ifBlank { "Programme structuré ≥ 60 min avec recherches croisées sur https://wol.jw.org/fr/wol/h/r30/lp-f" }}
-                Versets : $versesStr
+                ${txt("Rubrique", "Section", "Sección", lang)} : ${src.sectionLabel} ($origin)
+                ${txt("Durée d'étude minimale prévue", "Minimum planned study duration", "Duración mínima prevista", lang)} : ${formatDurationLabel(durationMin, lang)}
+                ${txt("Résumé", "Summary", "Resumen", lang)} : ${src.snippet.take(220)}
+                Plan : ${src.studyPlanHint.take(180).ifBlank { defaultPlanFallback }}
+                ${txt("Versets", "Scriptures", "Textos", lang)} : $versesStr
                 """.trimIndent()
             }.joinToString("\n\n")
         }
 
         val countInstruction = if (mode == JwAgentStudyMode.BOTH) {
-            "Propose 2 thèmes Culte en famille + 2 thèmes Étude individuelle"
+            txt(
+                "Propose 2 thèmes Culte en famille + 2 thèmes Étude individuelle",
+                "Suggest 2 Family Worship themes + 2 Personal Study themes",
+                "Propón 2 temas de Adoración en familia + 2 temas de Estudio personal",
+                lang
+            )
         } else {
-            "Propose 3 thèmes"
+            txt("Propose 3 thèmes", "Suggest 3 themes", "Propón 3 temas", lang)
         }
 
-        return """
-            DEMANDE : "$userPrompt"
-            MODE : ${mode.labelFr} | FOYER : $familySummary ($agesInfo) | CONNEXION : ${if (isOnline) "En ligne" else "Hors-ligne"}
-            REQUÊTES : ${report.queriesExecuted.joinToString(" | ")}
+        return when (lang) {
+            AppLanguage.FRENCH -> """
+                DEMANDE : "$userPrompt"
+                MODE : ${mode.localizedLabel(lang)} | FOYER : $familySummary ($agesInfo) | CONNEXION : ${if (isOnline) "En ligne" else "Hors-ligne"}
+                REQUÊTES : ${report.queriesExecuted.joinToString(" | ")}
 
-            SOURCES VÉRIFIÉES JW.ORG & WOL.JW.ORG :
-            $sourcesBlock
+                SOURCES VÉRIFIÉES JW.ORG & WOL.JW.ORG :
+                $sourcesBlock
 
-            CONSIGNE : $countInstruction, uniquement d'après les sources jw.org et wol.jw.org ci-dessus, en restant clair et structuré (`### 1. Titre`). CHAQUE thème doit obligatoirement permettre AU MOINS 1 HEURE (60 minutes minimum) d'étude avec un découpage minuté des étapes.
-        """.trimIndent()
+                CONSIGNE : $countInstruction, uniquement d'après les sources jw.org et wol.jw.org ci-dessus, en restant clair et structuré (`### 1. Titre`). CHAQUE thème doit obligatoirement permettre AU MOINS 1 HEURE (60 minutes minimum) d'étude avec un découpage minuté des étapes.
+            """.trimIndent()
+            AppLanguage.ENGLISH -> """
+                REQUEST: "$userPrompt"
+                MODE: ${mode.localizedLabel(lang)} | HOUSEHOLD: $familySummary ($agesInfo) | CONNECTION: ${if (isOnline) "Online" else "Offline"}
+                QUERIES: ${report.queriesExecuted.joinToString(" | ")}
+
+                VERIFIED JW.ORG & WOL.JW.ORG SOURCES:
+                $sourcesBlock
+
+                INSTRUCTION: $countInstruction, strictly from the verified jw.org and wol.jw.org sources above, structured clearly (`### 1. Title`). EVERY theme MUST provide AT LEAST 1 HOUR (60 minutes minimum) of study with timed steps. Respond in English.
+            """.trimIndent()
+            AppLanguage.SPANISH -> """
+                CONSULTA: "$userPrompt"
+                MODO: ${mode.localizedLabel(lang)} | HOGAR: $familySummary ($agesInfo) | CONEXIÓN: ${if (isOnline) "En línea" else "Sin conexión"}
+                BÚSQUEDAS: ${report.queriesExecuted.joinToString(" | ")}
+
+                FUENTES VERIFICADAS DE JW.ORG Y WOL.JW.ORG:
+                $sourcesBlock
+
+                INSTRUCCIÓN: $countInstruction, únicamente a partir de las fuentes verificadas de jw.org y wol.jw.org de arriba, con estructura clara (`### 1. Título`). CADA tema debe permitir AL MENOS 1 HORA (60 minutos mínimo) de estudio con pasos cronometrados. Responde en español.
+            """.trimIndent()
+        }
     }
 
     companion object {
@@ -563,17 +695,29 @@ class JwOrgAgentViewModel(
         const val WOL_FR_HOME_URL = JwOrgAgentSearchService.WOL_FR_HOME_URL
 
         private val ANY_URL_REGEX = Regex("""https?://[^\s)\]>]+""", RegexOption.IGNORE_CASE)
-        private val HOUR_MIN_REGEX = Regex("""(\d+)\s*h(?:eures?)?(?:\s*(\d{1,2}))?""", RegexOption.IGNORE_CASE)
-        private val MINUTES_ONLY_REGEX = Regex("""(\d{1,3})\s*(?:min(?:utes?)?|mn)\b""", RegexOption.IGNORE_CASE)
+        private val HOUR_MIN_REGEX = Regex("""(\d+)\s*(?:h(?:eures?|oras?)?|hrs?)(?:\s*(\d{1,2}))?""", RegexOption.IGNORE_CASE)
+        private val MINUTES_ONLY_REGEX = Regex("""(\d{1,3})\s*(?:min(?:ut(?:es?|os?))?|mn|m)\b""", RegexOption.IGNORE_CASE)
         private val DURATION_LINE_REGEX = Regex(
-            """^([\-•*]?\s*(?:\*\*)?Durée(?:\s*d['’]étude)?(?:\s*\*\*)?\s*:\s*)(.+)$""",
+            """^([\-•*]?\s*(?:\*\*)?(?:Durée(?:\s*d['’]étude)?|Duration(?:\s*of\s*study)?|Duración(?:\s*del\s*estudio)?)(?:\s*\*\*)?\s*:\s*)(.+)$""",
             RegexOption.IGNORE_CASE
         )
 
-        fun sanitizeOnlyJwOrgUrls(text: String): String {
+        fun sanitizeOnlyJwOrgUrls(
+            text: String,
+            lang: AppLanguage = LanguagePreferences.currentLanguage
+        ): String {
             return ANY_URL_REGEX.replace(text) { match ->
                 val url = match.value
-                if (JwOrgAgentSearchService.isStrictlyJwOrgUrl(url)) url else "[lien externe retiré — jw.org uniquement]"
+                if (JwOrgAgentSearchService.isStrictlyJwOrgUrl(url)) {
+                    url
+                } else {
+                    txt(
+                        "[lien externe retiré — jw.org uniquement]",
+                        "[external link removed — jw.org only]",
+                        "[enlace externo eliminado — solo jw.org]",
+                        lang
+                    )
+                }
             }
         }
 
@@ -657,9 +801,12 @@ class JwOrgAgentViewModel(
                 }
                 .maxOrNull()
 
-            // Look for explicit declared total line first (e.g. "Durée : 75 min" or "Total : 60 min")
+            // Look for explicit declared total line first
             val explicitTotalLine = text.lineSequence().firstOrNull { line ->
-                line.contains("Durée", ignoreCase = true) || line.contains("Total", ignoreCase = true)
+                line.contains("Durée", ignoreCase = true) ||
+                    line.contains("Duration", ignoreCase = true) ||
+                    line.contains("Duración", ignoreCase = true) ||
+                    line.contains("Total", ignoreCase = true)
             }
             val explicitFromLine = explicitTotalLine?.let { line ->
                 val hMin = HOUR_MIN_REGEX.find(line)?.let { m ->
@@ -694,46 +841,77 @@ class JwOrgAgentViewModel(
             return (parsedMinutes ?: MINIMUM_STUDY_DURATION_MINUTES).coerceAtLeast(MINIMUM_STUDY_DURATION_MINUTES)
         }
 
-        fun formatDurationLabelFr(minutes: Int): String {
+        fun formatDurationLabel(
+            minutes: Int,
+            lang: AppLanguage = LanguagePreferences.currentLanguage
+        ): String {
             val safeMinutes = ensureAtLeastOneHourMinutes(minutes)
             val hours = safeMinutes / 60
             val rem = safeMinutes % 60
-            return String.format(Locale.FRENCH, "%d h %02d (%d min)", hours, rem, safeMinutes)
+            return when (lang) {
+                AppLanguage.FRENCH -> String.format(Locale.FRENCH, "%d h %02d (%d min)", hours, rem, safeMinutes)
+                AppLanguage.ENGLISH -> String.format(Locale.ENGLISH, "%d hr %02d min (%d min)", hours, rem, safeMinutes)
+                AppLanguage.SPANISH -> String.format(lang.locale, "%d h %02d (%d min)", hours, rem, safeMinutes)
+            }
         }
+
+        fun formatDurationLabelFr(minutes: Int): String = formatDurationLabel(minutes, AppLanguage.FRENCH)
 
         fun buildMinimumOneHourStudyPlan(
             title: String,
             primaryUrl: String,
             references: String,
             existingPlan: String = "",
-            mode: JwAgentStudyMode = JwAgentStudyMode.BOTH
+            mode: JwAgentStudyMode = JwAgentStudyMode.BOTH,
+            lang: AppLanguage = LanguagePreferences.currentLanguage
         ): Pair<String, Int> {
             val cleanExisting = existingPlan.trim()
             val parsedDuration = parseDurationMinutes(cleanExisting)
             val hasMultiStepPlan = cleanExisting.contains("①") ||
                 cleanExisting.contains("Étape", ignoreCase = true) ||
+                cleanExisting.contains("Step", ignoreCase = true) ||
+                cleanExisting.contains("Paso", ignoreCase = true) ||
                 MINUTES_ONLY_REGEX.findAll(cleanExisting).count() >= 3
 
-            val wolSearch = com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl(title)
-            val wolDisplayLink = if (JwOrgAgentSearchService.isWolJwOrgUrl(primaryUrl)) primaryUrl else WOL_FR_HOME_URL
+            val wolSearch = com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl(title, lang)
+            val wolHome = lang.wolHomeUrl
+            val wolDisplayLink = if (JwOrgAgentSearchService.isWolJwOrgUrl(primaryUrl)) primaryUrl else wolHome
             val isFamily = mode == JwAgentStudyMode.FAMILY_WORSHIP || mode == JwAgentStudyMode.BOTH
 
             if (cleanExisting.isNotBlank() && parsedDuration != null && parsedDuration >= MINIMUM_STUDY_DURATION_MINUTES && hasMultiStepPlan) {
                 val safeDuration = ensureAtLeastOneHourMinutes(parsedDuration)
                 val enrichedExisting = if (!cleanExisting.contains("wol.jw.org", ignoreCase = true)) {
-                    "$cleanExisting\n• Recherche complémentaire WOL : $wolDisplayLink"
+                    val label = txt("Recherche complémentaire WOL", "Additional WOL research", "Investigación adicional WOL", lang)
+                    "$cleanExisting\n• $label : $wolDisplayLink"
                 } else {
                     cleanExisting
                 }
                 return enrichedExisting to safeDuration
             }
 
-            val safeRefs = references.ifBlank { "passages bibliques cités dans la ressource" }
+            val safeRefs = references.ifBlank {
+                txt(
+                    "passages bibliques cités dans la ressource",
+                    "Bible passages cited in the resource",
+                    "pasajes bíblicos citados en el recurso",
+                    lang
+                )
+            }
             val sourceLabel = if (JwOrgAgentSearchService.isWolJwOrgUrl(primaryUrl)) "wol.jw.org" else "jw.org"
             val activityStep = if (isFamily) {
-                "Discussion guidée en famille, mise en situation concrète et recherche complémentaire dans Étude perspicace / Index sur $WOL_FR_HOME_URL (recherche rapide : $wolSearch)"
+                txt(
+                    "Discussion guidée en famille, mise en situation concrète et recherche complémentaire dans Étude perspicace / Index sur $wolHome (recherche rapide : $wolSearch)",
+                    "Guided family discussion, practical role-play, and deeper research in Insight / Index on $wolHome (quick search: $wolSearch)",
+                    "Diálogo guiado en familia, práctica y búsqueda adicional en Perspicacia / Índice en $wolHome (búsqueda rápida: $wolSearch)",
+                    lang
+                )
             } else {
-                "Approfondissement personnel dans Étude perspicace et Index des publications sur $WOL_FR_HOME_URL (recherche directe : $wolSearch) avec prise de notes"
+                txt(
+                    "Approfondissement personnel dans Étude perspicace et Index des publications sur $wolHome (recherche directe : $wolSearch) avec prise de notes",
+                    "Personal research in Insight on the Scriptures and Publications Index on $wolHome (direct search: $wolSearch) with note-taking",
+                    "Profundización personal en Perspicacia e Índice de publicaciones en $wolHome (búsqueda directa: $wolSearch) tomando notas",
+                    lang
+                )
             }
 
             val fullPlan = buildString {
@@ -741,12 +919,32 @@ class JwOrgAgentViewModel(
                     appendLine(cleanExisting)
                     appendLine()
                 }
-                appendLine("Programme complet d'au moins 1 heure (${formatDurationLabelFr(MINIMUM_STUDY_DURATION_MINUTES)}) :")
-                appendLine("① Préparation & prière (5 min) — Présenter le thème « $title » et définir l'objectif spirituel de la séance.")
-                appendLine("② Lecture biblique commentée (15 min) — Lire et analyser dans leur contexte : $safeRefs.")
-                appendLine("③ Étude de la ressource $sourceLabel (15 min) — Examiner l'article principal${if (primaryUrl.isNotBlank()) " ($primaryUrl)" else ""} et relever 3 idées clés.")
-                appendLine("④ Recherche & échanges sur wol.jw.org (15 min) — $activityStep.")
-                append("⑤ Mise en pratique & synthèse (10 min) — Choisir 1 application concrète pour la semaine et conclure par la prière (Total : 1 h 00).")
+                when (lang) {
+                    AppLanguage.FRENCH -> {
+                        appendLine("Programme complet d'au moins 1 heure (${formatDurationLabel(MINIMUM_STUDY_DURATION_MINUTES, lang)}) :")
+                        appendLine("① Préparation & prière (5 min) — Présenter le thème « $title » et définir l'objectif spirituel de la séance.")
+                        appendLine("② Lecture biblique commentée (15 min) — Lire et analyser dans leur contexte : $safeRefs.")
+                        appendLine("③ Étude de la ressource $sourceLabel (15 min) — Examiner l'article principal${if (primaryUrl.isNotBlank()) " ($primaryUrl)" else ""} et relever 3 idées clés.")
+                        appendLine("④ Recherche & échanges sur wol.jw.org (15 min) — $activityStep.")
+                        append("⑤ Mise en pratique & synthèse (10 min) — Choisir 1 application concrète pour la semaine et conclure par la prière (Total : 1 h 00).")
+                    }
+                    AppLanguage.ENGLISH -> {
+                        appendLine("Complete study schedule of at least 1 hour (${formatDurationLabel(MINIMUM_STUDY_DURATION_MINUTES, lang)}):")
+                        appendLine("① Preparation & Prayer (5 min) — Introduce \"$title\" and set the spiritual goal for the session.")
+                        appendLine("② Guided Bible Reading (15 min) — Read and discuss in context: $safeRefs.")
+                        appendLine("③ Study of $sourceLabel Resource (15 min) — Examine the main article${if (primaryUrl.isNotBlank()) " ($primaryUrl)" else ""} and highlight 3 key takeaways.")
+                        appendLine("④ Research & Discussion on wol.jw.org (15 min) — $activityStep.")
+                        append("⑤ Practical Application & Summary (10 min) — Choose 1 concrete goal for the week and conclude in prayer (Total: 1 hr 00 min).")
+                    }
+                    AppLanguage.SPANISH -> {
+                        appendLine("Programa completo de al menos 1 hora (${formatDurationLabel(MINIMUM_STUDY_DURATION_MINUTES, lang)}):")
+                        appendLine("① Preparación y oración (5 min) — Presentar el tema «$title» y definir el objetivo espiritual de la sesión.")
+                        appendLine("② Lectura bíblica comentada (15 min) — Leer y analizar en contexto: $safeRefs.")
+                        appendLine("③ Estudio del recurso $sourceLabel (15 min) — Examinar el artículo principal${if (primaryUrl.isNotBlank()) " ($primaryUrl)" else ""} y destacar 3 ideas clave.")
+                        appendLine("④ Búsqueda y diálogo en wol.jw.org (15 min) — $activityStep.")
+                        append("⑤ Aplicación práctica y resumen (10 min) — Elegir 1 meta concreta para la semana y concluir con oración (Total: 1 h 00).")
+                    }
+                }
             }.trim()
 
             return fullPlan to MINIMUM_STUDY_DURATION_MINUTES
@@ -755,14 +953,21 @@ class JwOrgAgentViewModel(
         fun enforceMinimumOneHourInMarkdown(
             markdown: String,
             sources: List<JwOrgVerifiedSource>,
-            mode: JwAgentStudyMode
+            mode: JwAgentStudyMode,
+            lang: AppLanguage = LanguagePreferences.currentLanguage
         ): String {
             if (markdown.isBlank()) return markdown
             val sections = splitThemeSections(markdown)
             if (sections.isEmpty()) {
                 val parsed = parseDurationMinutes(markdown)
                 return if (parsed != null && parsed < MINIMUM_STUDY_DURATION_MINUTES) {
-                    "$markdown\n\n- Durée minimum garantie : 1 h 00 (60 min) avec approfondissement sur $WOL_FR_HOME_URL"
+                    val notice = txt(
+                        "Durée minimum garantie : 1 h 00 (60 min) avec approfondissement sur ${lang.wolHomeUrl}",
+                        "Guaranteed minimum duration: 1 hr 00 min (60 min) with deeper study on ${lang.wolHomeUrl}",
+                        "Duración mínima garantizada: 1 h 00 (60 min) con profundización en ${lang.wolHomeUrl}",
+                        lang
+                    )
+                    "$markdown\n\n- $notice"
                 } else {
                     markdown
                 }
@@ -789,6 +994,7 @@ class JwOrgAgentViewModel(
                 val originalBodyMinutes = parseDurationMinutes(body)
                 val hasTimedBreakdown = MINUTES_ONLY_REGEX.findAll(body).count() >= 3 || body.contains("①")
 
+                val minStr = txt("1 h 00 (60 min minimum)", "1 hr 00 min (60 min minimum)", "1 h 00 (60 min mínimo)", lang)
                 val processedLines = body.lines().map { line ->
                     val durMatch = DURATION_LINE_REGEX.matchEntire(line.trim())
                     if (durMatch != null) {
@@ -796,7 +1002,7 @@ class JwOrgAgentViewModel(
                         val valText = durMatch.groupValues[2]
                         val parsedMin = parseDurationMinutes(valText)
                         if (parsedMin == null || parsedMin < MINIMUM_STUDY_DURATION_MINUTES) {
-                            "$prefix 1 h 00 (60 min minimum)"
+                            "$prefix $minStr"
                         } else {
                             line
                         }
@@ -814,13 +1020,15 @@ class JwOrgAgentViewModel(
                         primaryUrl = resolvedUrl,
                         references = refs,
                         existingPlan = "",
-                        mode = mode
+                        mode = mode,
+                        lang = lang
                     )
                     val hasDurationLine = rebuiltBody.lines().any { DURATION_LINE_REGEX.matches(it.trim()) }
+                    val durHeader = txt("Durée", "Duration", "Duración", lang)
                     rebuiltBody = buildString {
                         if (rebuiltBody.isNotBlank()) appendLine(rebuiltBody)
                         if (!hasDurationLine) {
-                            appendLine("- Durée : ${formatDurationLabelFr(enforcedMin)}")
+                            appendLine("- $durHeader : ${formatDurationLabel(enforcedMin, lang)}")
                         }
                         append(expandedPlan)
                     }.trim()
@@ -842,31 +1050,51 @@ class JwOrgAgentViewModel(
 
         fun toStudyThemeIdea(
             source: JwOrgVerifiedSource,
-            mode: JwAgentStudyMode = JwAgentStudyMode.BOTH
+            mode: JwAgentStudyMode = JwAgentStudyMode.BOTH,
+            lang: AppLanguage = LanguagePreferences.currentLanguage
         ): StudyThemeIdea {
-            val verses = source.citedVerses.joinToString(", ").ifBlank { "Voir références sur jw.org et wol.jw.org" }
+            val verses = source.citedVerses.joinToString(", ").ifBlank {
+                txt(
+                    "Voir références sur jw.org et wol.jw.org",
+                    "See scripture references on jw.org and wol.jw.org",
+                    "Ver referencias bíblicas en jw.org y wol.jw.org",
+                    lang
+                )
+            }
             val (guaranteedPlan, durationMinutes) = buildMinimumOneHourStudyPlan(
                 title = source.title,
                 primaryUrl = source.url,
                 references = verses,
                 existingPlan = source.studyPlanHint,
-                mode = mode
+                mode = mode,
+                lang = lang
             )
-            val wolLookupUrl = com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl(source.title)
+            val wolLookupUrl = com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl(source.title, lang)
+            val wolHome = lang.wolHomeUrl
             val links = buildList {
                 add(com.example.data.local.StudyResourceLink(source.title, source.url))
                 if (!JwOrgAgentSearchService.isWolJwOrgUrl(source.url)) {
                     add(
                         com.example.data.local.StudyResourceLink(
-                            "Rechercher « ${source.title.take(40)} » sur wol.jw.org",
+                            txt(
+                                "Rechercher « ${source.title.take(40)} » sur wol.jw.org",
+                                "Search \"${source.title.take(40)}\" on wol.jw.org",
+                                "Buscar «${source.title.take(40)}» en wol.jw.org",
+                                lang
+                            ),
                             wolLookupUrl
                         )
                     )
-                } else if (!source.url.equals(WOL_FR_HOME_URL, ignoreCase = true)) {
+                } else if (!source.url.equals(wolHome, ignoreCase = true)) {
                     add(
                         com.example.data.local.StudyResourceLink(
-                            "Bibliothèque en ligne (wol.jw.org)",
-                            WOL_FR_HOME_URL
+                            txt(
+                                "Bibliothèque en ligne (wol.jw.org)",
+                                "Watchtower Online Library (wol.jw.org)",
+                                "Biblioteca en Línea (wol.jw.org)",
+                                lang
+                            ),
+                            wolHome
                         )
                     )
                 }
@@ -876,7 +1104,7 @@ class JwOrgAgentViewModel(
                 title = source.title,
                 references = verses,
                 category = source.sectionLabel,
-                materials = "${source.sectionLabel} — ${source.url} (≥ ${formatDurationLabelFr(durationMinutes)})",
+                materials = "${source.sectionLabel} — ${source.url} (≥ ${formatDurationLabel(durationMinutes, lang)})",
                 studyPlan = guaranteedPlan,
                 targetAudience = source.audienceHint.ifBlank { "all" },
                 sourceUrl = source.url,
@@ -889,7 +1117,10 @@ class JwOrgAgentViewModel(
             """^(?:#{2,3}\s+|(?:\*\*)?\d+[.)]\s+|\-\s+\*\*)(.+)$"""
         )
 
-        fun extractThemesForPlanning(message: JwAgentChatMessage): List<JwAgentProposedTheme> {
+        fun extractThemesForPlanning(
+            message: JwAgentChatMessage,
+            lang: AppLanguage = LanguagePreferences.currentLanguage
+        ): List<JwAgentProposedTheme> {
             val result = mutableListOf<JwAgentProposedTheme>()
             val usedUrls = mutableSetOf<String>()
             val usedTitles = mutableSetOf<String>()
@@ -898,11 +1129,14 @@ class JwOrgAgentViewModel(
                 val sections = splitThemeSections(message.text)
                 sections.forEachIndexed { idx, (rawTitle, body) ->
                     val cleanTitle = cleanMarkdownText(rawTitle)
-                        .replace(Regex("""^(?:Thème|Sujet)\s*\d*\s*[:.\-–]?\s*""", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("""^(?:Thème|Theme|Tema|Sujet|Topic)\s*\d*\s*[:.\-–]?\s*""", RegexOption.IGNORE_CASE), "")
                         .replace(Regex("""^\d+[.)\-–]\s+"""), "")
-                        .replace(Regex("""^(?:Thème|Sujet)\s*\d*\s*[:.\-–]?\s*""", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("""^(?:Thème|Theme|Tema|Sujet|Topic)\s*\d*\s*[:.\-–]?\s*""", RegexOption.IGNORE_CASE), "")
                         .trim()
-                    if (cleanTitle.length >= 4 && !cleanTitle.startsWith("Volet", ignoreCase = true)) {
+                    val isPartBanner = cleanTitle.startsWith("Volet", ignoreCase = true) ||
+                        cleanTitle.startsWith("Part ", ignoreCase = true) ||
+                        cleanTitle.startsWith("Parte ", ignoreCase = true)
+                    if (cleanTitle.length >= 4 && !isPartBanner) {
                         val urlsInBody = ANY_URL_REGEX.findAll("$rawTitle\n$body")
                             .map { it.value.trimEnd('.', ',', ';', ')', ']') }
                             .filter { JwOrgAgentSearchService.isStrictlyJwOrgUrl(it) }
@@ -919,11 +1153,16 @@ class JwOrgAgentViewModel(
                             extractedRefs.isNotEmpty() -> extractedRefs.joinToString(", ")
                             matchedSource != null && matchedSource.citedVerses.isNotEmpty() ->
                                 matchedSource.citedVerses.joinToString(", ")
-                            else -> "Voir références sur jw.org et wol.jw.org"
+                            else -> txt(
+                                "Voir références sur jw.org et wol.jw.org",
+                                "See scripture references on jw.org and wol.jw.org",
+                                "Ver referencias bíblicas en jw.org y wol.jw.org",
+                                lang
+                            )
                         }
                         val cleanBody = cleanMarkdownText(body).trim()
-                        val category = matchedSource?.sectionLabel?.ifBlank { message.mode.shortLabelFr }
-                            ?: message.mode.shortLabelFr
+                        val fallbackCat = message.mode.localizedShortLabel(lang)
+                        val category = matchedSource?.sectionLabel?.ifBlank { fallbackCat } ?: fallbackCat
 
                         val rawCandidatePlan = cleanBody.ifBlank { matchedSource?.studyPlanHint.orEmpty() }
                         val (guaranteedPlan, enforcedDurationMin) = buildMinimumOneHourStudyPlan(
@@ -931,7 +1170,8 @@ class JwOrgAgentViewModel(
                             primaryUrl = resolvedUrl,
                             references = refs,
                             existingPlan = rawCandidatePlan,
-                            mode = message.mode
+                            mode = message.mode,
+                            lang = lang
                         )
                         val finalDurationMinutes = maxOf(
                             enforcedDurationMin,
@@ -940,12 +1180,13 @@ class JwOrgAgentViewModel(
                         )
 
                         val materials = if (resolvedUrl.isNotBlank()) {
-                            "$category — $resolvedUrl (≥ ${formatDurationLabelFr(finalDurationMinutes)})"
+                            "$category — $resolvedUrl (≥ ${formatDurationLabel(finalDurationMinutes, lang)})"
                         } else {
-                            "$category (≥ ${formatDurationLabelFr(finalDurationMinutes)})"
+                            "$category (≥ ${formatDurationLabel(finalDurationMinutes, lang)})"
                         }
 
-                        val wolLookupUrl = com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl(cleanTitle)
+                        val wolLookupUrl = com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl(cleanTitle, lang)
+                        val wolHome = lang.wolHomeUrl
                         val links = buildList {
                             if (resolvedUrl.isNotBlank()) {
                                 add(com.example.data.local.StudyResourceLink(cleanTitle, resolvedUrl))
@@ -953,15 +1194,25 @@ class JwOrgAgentViewModel(
                             if (resolvedUrl.isBlank() || !JwOrgAgentSearchService.isWolJwOrgUrl(resolvedUrl)) {
                                 add(
                                     com.example.data.local.StudyResourceLink(
-                                        "Approfondir sur wol.jw.org",
+                                        txt(
+                                            "Approfondir sur wol.jw.org",
+                                            "Research deeper on wol.jw.org",
+                                            "Profundizar en wol.jw.org",
+                                            lang
+                                        ),
                                         wolLookupUrl
                                     )
                                 )
                             } else {
                                 add(
                                     com.example.data.local.StudyResourceLink(
-                                        "Bibliothèque en ligne (wol.jw.org)",
-                                        WOL_FR_HOME_URL
+                                        txt(
+                                            "Bibliothèque en ligne (wol.jw.org)",
+                                            "Watchtower Online Library (wol.jw.org)",
+                                            "Biblioteca en Línea (wol.jw.org)",
+                                            lang
+                                        ),
+                                        wolHome
                                     )
                                 )
                             }
@@ -1008,7 +1259,7 @@ class JwOrgAgentViewModel(
                     result.add(
                         JwAgentProposedTheme(
                             id = "${message.id}_src_$idx",
-                            idea = toStudyThemeIdea(src, message.mode),
+                            idea = toStudyThemeIdea(src, message.mode, lang),
                             summaryPreview = src.snippet.take(150),
                             isFromVerifiedSource = true
                         )
@@ -1030,16 +1281,34 @@ class JwOrgAgentViewModel(
                 if (match != null) {
                     val candidate = match.groupValues[1].trim()
                     val isSubField = candidate.startsWith("Lien", ignoreCase = true) ||
+                        candidate.startsWith("Link", ignoreCase = true) ||
+                        candidate.startsWith("Enlace", ignoreCase = true) ||
                         candidate.startsWith("Durée", ignoreCase = true) ||
+                        candidate.startsWith("Duration", ignoreCase = true) ||
+                        candidate.startsWith("Duración", ignoreCase = true) ||
                         candidate.startsWith("Tranche", ignoreCase = true) ||
+                        candidate.startsWith("Age", ignoreCase = true) ||
+                        candidate.startsWith("Edad", ignoreCase = true) ||
                         candidate.startsWith("Objectif", ignoreCase = true) ||
+                        candidate.startsWith("Objective", ignoreCase = true) ||
+                        candidate.startsWith("Objetivo", ignoreCase = true) ||
                         candidate.startsWith("Sources", ignoreCase = true) ||
+                        candidate.startsWith("Fuentes", ignoreCase = true) ||
                         candidate.startsWith("Versets", ignoreCase = true) ||
+                        candidate.startsWith("Scriptures", ignoreCase = true) ||
+                        candidate.startsWith("Textos", ignoreCase = true) ||
                         candidate.startsWith("Activité", ignoreCase = true) ||
+                        candidate.startsWith("Activity", ignoreCase = true) ||
+                        candidate.startsWith("Actividad", ignoreCase = true) ||
                         candidate.startsWith("Question", ignoreCase = true) ||
+                        candidate.startsWith("Pregunta", ignoreCase = true) ||
                         candidate.startsWith("Piste", ignoreCase = true) ||
                         candidate.startsWith("Synthèse", ignoreCase = true) ||
+                        candidate.startsWith("Summary", ignoreCase = true) ||
+                        candidate.startsWith("Resumen", ignoreCase = true) ||
                         candidate.startsWith("Rubrique", ignoreCase = true) ||
+                        candidate.startsWith("Section", ignoreCase = true) ||
+                        candidate.startsWith("Sección", ignoreCase = true) ||
                         candidate.startsWith("Plan", ignoreCase = true)
                     if (!isSubField) {
                         if (currentTitle != null) {

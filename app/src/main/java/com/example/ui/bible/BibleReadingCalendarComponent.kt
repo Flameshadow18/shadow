@@ -83,6 +83,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.BibleCalendarNoteEntity
+import com.example.i18n.AppDateLocalization
+import com.example.i18n.AppLanguage
+import com.example.i18n.BibleLocalization
+import com.example.i18n.L
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.txt
 import com.example.ui.adaptive.LocalAdaptiveWindowInfo
 import com.example.ui.adaptive.desktopPointerHover
 import java.text.SimpleDateFormat
@@ -101,7 +108,8 @@ enum class BibleCalendarDayState {
 data class BibleChapterUnit(
     val keySuffix: String,
     val fullLabel: String,
-    val shortChipLabel: String
+    val shortChipLabel: String,
+    val storageFullLabel: String = fullLabel
 )
 
 data class BibleCalendarDayCell(
@@ -144,52 +152,87 @@ object BibleCalendarHelper {
     fun chapterStorageKey(portionKey: String, chapterKeySuffix: String): String =
         "$portionKey#$chapterKeySuffix"
 
-    fun extractChapters(displayBook: String, displayChapters: String): List<BibleChapterUnit> {
-        val raw = displayChapters.trim()
+    fun extractChapters(
+        canonicalBook: String,
+        canonicalChapters: String,
+        lang: AppLanguage = LanguagePreferences.currentLanguage
+    ): List<BibleChapterUnit> {
+        val raw = canonicalChapters.trim()
+        val displayBook = BibleLocalization.translateBook(canonicalBook, lang)
+        val chPrefix = txt("Ch.", "Ch.", "Cap.", lang)
+
         if (raw == "Livres entiers") {
-            return when (displayBook) {
-                "Abdias/Jonas" -> listOf(
-                    BibleChapterUnit("Abdias_1", "Abdias 1", "Abdias 1"),
-                    BibleChapterUnit("Jonas_1", "Jonas 1", "Jonas 1"),
-                    BibleChapterUnit("Jonas_2", "Jonas 2", "Jonas 2"),
-                    BibleChapterUnit("Jonas_3", "Jonas 3", "Jonas 3"),
-                    BibleChapterUnit("Jonas_4", "Jonas 4", "Jonas 4")
-                )
-                "Nahum/Habacuc" -> (1..3).map {
-                    BibleChapterUnit("Nahum_$it", "Nahum $it", "Nah $it")
-                } + (1..3).map {
-                    BibleChapterUnit("Habacuc_$it", "Habacuc $it", "Hab $it")
+            return when (canonicalBook) {
+                "Abdias/Jonas" -> {
+                    val ob = BibleLocalization.translateBook("Abdias", lang)
+                    val jn = BibleLocalization.translateBook("Jonas", lang)
+                    listOf(
+                        BibleChapterUnit("Abdias_1", "$ob 1", "$ob 1", "Abdias 1"),
+                        BibleChapterUnit("Jonas_1", "$jn 1", "$jn 1", "Jonas 1"),
+                        BibleChapterUnit("Jonas_2", "$jn 2", "$jn 2", "Jonas 2"),
+                        BibleChapterUnit("Jonas_3", "$jn 3", "$jn 3", "Jonas 3"),
+                        BibleChapterUnit("Jonas_4", "$jn 4", "$jn 4", "Jonas 4")
+                    )
                 }
-                "Sophonie/Aggée" -> (1..3).map {
-                    BibleChapterUnit("Sophonie_$it", "Sophonie $it", "Sop $it")
-                } + (1..2).map {
-                    BibleChapterUnit("Aggée_$it", "Aggée $it", "Ag $it")
+                "Nahum/Habacuc" -> {
+                    val nahShort = BibleLocalization.translateBook("Nahum", lang).take(3)
+                    val habShort = BibleLocalization.translateBook("Habacuc", lang).take(3)
+                    val nah = BibleLocalization.translateBook("Nahum", lang)
+                    val hab = BibleLocalization.translateBook("Habacuc", lang)
+                    (1..3).map {
+                        BibleChapterUnit("Nahum_$it", "$nah $it", "$nahShort $it", "Nahum $it")
+                    } + (1..3).map {
+                        BibleChapterUnit("Habacuc_$it", "$hab $it", "$habShort $it", "Habacuc $it")
+                    }
                 }
-                "Tite/Philémon" -> (1..3).map {
-                    BibleChapterUnit("Tite_$it", "Tite $it", "Tite $it")
-                } + listOf(BibleChapterUnit("Philemon_1", "Philémon 1", "Phm 1"))
-                "2 Jean/3 Jean/Jude" -> listOf(
-                    BibleChapterUnit("2Jean_1", "2 Jean 1", "2 Jn 1"),
-                    BibleChapterUnit("3Jean_1", "3 Jean 1", "3 Jn 1"),
-                    BibleChapterUnit("Jude_1", "Jude 1", "Jude 1")
-                )
-                else -> listOf(BibleChapterUnit("full", "$displayBook ($raw)", raw))
+                "Sophonie/Aggée" -> {
+                    val sop = BibleLocalization.translateBook("Sophonie", lang)
+                    val agg = BibleLocalization.translateBook("Aggée", lang)
+                    val sopShort = sop.take(3)
+                    val aggShort = agg.take(3)
+                    (1..3).map {
+                        BibleChapterUnit("Sophonie_$it", "$sop $it", "$sopShort $it", "Sophonie $it")
+                    } + (1..2).map {
+                        BibleChapterUnit("Aggée_$it", "$agg $it", "$aggShort $it", "Aggée $it")
+                    }
+                }
+                "Tite/Philémon" -> {
+                    val tit = BibleLocalization.translateBook("Tite", lang)
+                    val phm = BibleLocalization.translateBook("Philémon", lang)
+                    (1..3).map {
+                        BibleChapterUnit("Tite_$it", "$tit $it", "$tit $it", "Tite $it")
+                    } + listOf(BibleChapterUnit("Philemon_1", "$phm 1", "${phm.take(3)} 1", "Philémon 1"))
+                }
+                "2 Jean/3 Jean/Jude" -> {
+                    val j2 = BibleLocalization.translateBook("2 Jean", lang)
+                    val j3 = BibleLocalization.translateBook("3 Jean", lang)
+                    val jd = BibleLocalization.translateBook("Jude", lang)
+                    listOf(
+                        BibleChapterUnit("2Jean_1", "$j2 1", j2, "2 Jean 1"),
+                        BibleChapterUnit("3Jean_1", "$j3 1", j3, "3 Jean 1"),
+                        BibleChapterUnit("Jude_1", "$jd 1", "$jd 1", "Jude 1")
+                    )
+                }
+                else -> {
+                    val locRaw = BibleLocalization.translateChapters(raw, lang)
+                    listOf(BibleChapterUnit("full", "$displayBook ($locRaw)", locRaw, "$canonicalBook ($raw)"))
+                }
             }
         }
 
         if (raw == "116-119:63") {
             return listOf(
-                BibleChapterUnit("116", "$displayBook 116", "Ch. 116"),
-                BibleChapterUnit("117", "$displayBook 117", "Ch. 117"),
-                BibleChapterUnit("118", "$displayBook 118", "Ch. 118"),
-                BibleChapterUnit("119_1_63", "$displayBook 119:1-63", "119:1-63")
+                BibleChapterUnit("116", "$displayBook 116", "$chPrefix 116", "$canonicalBook 116"),
+                BibleChapterUnit("117", "$displayBook 117", "$chPrefix 117", "$canonicalBook 117"),
+                BibleChapterUnit("118", "$displayBook 118", "$chPrefix 118", "$canonicalBook 118"),
+                BibleChapterUnit("119_1_63", "$displayBook 119:1-63", "119:1-63", "$canonicalBook 119:1-63")
             )
         }
 
         if (raw == "119:64-176") {
             return listOf(
-                BibleChapterUnit("119_64_120", "$displayBook 119:64-120", "119:64-120"),
-                BibleChapterUnit("119_121_176", "$displayBook 119:121-176", "119:121-176")
+                BibleChapterUnit("119_64_120", "$displayBook 119:64-120", "119:64-120", "$canonicalBook 119:64-120"),
+                BibleChapterUnit("119_121_176", "$displayBook 119:121-176", "119:121-176", "$canonicalBook 119:121-176")
             )
         }
 
@@ -202,7 +245,8 @@ object BibleCalendarHelper {
                     BibleChapterUnit(
                         keySuffix = ch.toString(),
                         fullLabel = "$displayBook $ch",
-                        shortChipLabel = "Ch. $ch"
+                        shortChipLabel = "$chPrefix $ch",
+                        storageFullLabel = "$canonicalBook $ch"
                     )
                 }
             }
@@ -214,7 +258,8 @@ object BibleCalendarHelper {
                 BibleChapterUnit(
                     keySuffix = ch,
                     fullLabel = "$displayBook $ch",
-                    shortChipLabel = "Ch. $ch"
+                    shortChipLabel = "$chPrefix $ch",
+                    storageFullLabel = "$canonicalBook $ch"
                 )
             }
         }
@@ -224,7 +269,8 @@ object BibleCalendarHelper {
             BibleChapterUnit(
                 keySuffix = cleanKey,
                 fullLabel = "$displayBook $raw",
-                shortChipLabel = if (raw.toIntOrNull() != null) "Ch. $raw" else raw
+                shortChipLabel = if (raw.toIntOrNull() != null) "$chPrefix $raw" else raw,
+                storageFullLabel = "$canonicalBook $raw"
             )
         )
     }
@@ -233,7 +279,7 @@ object BibleCalendarHelper {
         item: BibleReadingItem,
         checkedChapterKeys: Set<String>
     ): Pair<Int, Int> {
-        val units = extractChapters(item.displayBook, item.displayChapters)
+        val units = extractChapters(item.canonicalBook, item.canonicalChapters)
         if (item.isCompletedForPlan) {
             return units.size to units.size
         }
@@ -258,17 +304,19 @@ object BibleCalendarHelper {
         todayIso: String,
         dayReadings: List<BibleReadingItem>,
         checkedChapterKeys: Set<String>,
-        calendarNotesByKey: Map<String, BibleCalendarNoteEntity> = emptyMap()
+        calendarNotesByKey: Map<String, BibleCalendarNoteEntity> = emptyMap(),
+        lang: AppLanguage = LanguagePreferences.currentLanguage
     ): BibleCalendarDayCell {
         val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
+        val headers = AppDateLocalization.weekdayHeadersMonFirst(lang)
         val dayShort = when (cal.get(Calendar.DAY_OF_WEEK)) {
-            Calendar.MONDAY -> "Lun"
-            Calendar.TUESDAY -> "Mar"
-            Calendar.WEDNESDAY -> "Mer"
-            Calendar.THURSDAY -> "Jeu"
-            Calendar.FRIDAY -> "Ven"
-            Calendar.SATURDAY -> "Sam"
-            else -> "Dim"
+            Calendar.MONDAY -> headers[0]
+            Calendar.TUESDAY -> headers[1]
+            Calendar.WEDNESDAY -> headers[2]
+            Calendar.THURSDAY -> headers[3]
+            Calendar.FRIDAY -> headers[4]
+            Calendar.SATURDAY -> headers[5]
+            else -> headers[6]
         }
 
         val totalPortions = dayReadings.size
@@ -280,7 +328,7 @@ object BibleCalendarHelper {
         val countedPortionIds = mutableSetOf<Int>()
 
         dayReadings.forEach { item ->
-            val chapters = extractChapters(item.displayBook, item.displayChapters)
+            val chapters = extractChapters(item.canonicalBook, item.canonicalChapters, lang)
             val (doneCh, totCh) = countCheckedChaptersForItem(item, checkedChapterKeys)
             completedChapters += doneCh
             totalChapters += totCh
@@ -288,7 +336,7 @@ object BibleCalendarHelper {
                 dayNotesCount++
             }
             chapters.forEach { unit ->
-                if (calendarNotesByKey.containsKey(BibleCalendarNoteEntity.chapterKey(unit.fullLabel))) {
+                if (calendarNotesByKey.containsKey(BibleCalendarNoteEntity.chapterKey(unit.storageFullLabel))) {
                     dayNotesCount++
                 }
             }
@@ -310,7 +358,7 @@ object BibleCalendarHelper {
                 val first = dayReadings.first()
                 "${abbreviateBook(first.displayBook)} ${first.displayChapters}"
             }
-            else -> "${dayReadings.size} lect."
+            else -> "${dayReadings.size} ${txt("lect.", "read.", "lect.", lang)}"
         }
 
         return BibleCalendarDayCell(
@@ -345,7 +393,8 @@ object BibleCalendarHelper {
         readingsByDate: Map<String, List<BibleReadingItem>>,
         checkedChapterKeys: Set<String> = emptySet(),
         todayIso: String,
-        calendarNotesByKey: Map<String, BibleCalendarNoteEntity> = emptyMap()
+        calendarNotesByKey: Map<String, BibleCalendarNoteEntity> = emptyMap(),
+        lang: AppLanguage = LanguagePreferences.currentLanguage
     ): Pair<List<BibleCalendarDayCell?>, BibleCalendarMonthSummary> {
         val cal = Calendar.getInstance().apply {
             set(Calendar.YEAR, year)
@@ -386,7 +435,7 @@ object BibleCalendarHelper {
             cal.set(Calendar.DAY_OF_MONTH, day)
             val iso = isoFormat.format(cal.time)
             val dayReadings = readingsByDate[iso].orEmpty()
-            val cell = buildDayCell(cal, iso, todayIso, dayReadings, checkedChapterKeys, calendarNotesByKey)
+            val cell = buildDayCell(cal, iso, todayIso, dayReadings, checkedChapterKeys, calendarNotesByKey, lang)
             cells.add(cell)
 
             if (cell.hasNotes) notedDays++
@@ -432,7 +481,8 @@ object BibleCalendarHelper {
         readingsByDate: Map<String, List<BibleReadingItem>>,
         checkedChapterKeys: Set<String> = emptySet(),
         referenceCalendar: Calendar = Calendar.getInstance(),
-        calendarNotesByKey: Map<String, BibleCalendarNoteEntity> = emptyMap()
+        calendarNotesByKey: Map<String, BibleCalendarNoteEntity> = emptyMap(),
+        lang: AppLanguage = LanguagePreferences.currentLanguage
     ): List<BibleCalendarDayCell> {
         val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val todayIso = isoFormat.format(referenceCalendar.time)
@@ -461,7 +511,7 @@ object BibleCalendarHelper {
             }
             val iso = isoFormat.format(dayCal.time)
             val dayReadings = readingsByDate[iso].orEmpty()
-            buildDayCell(dayCal, iso, todayIso, dayReadings, checkedChapterKeys, calendarNotesByKey)
+            buildDayCell(dayCal, iso, todayIso, dayReadings, checkedChapterKeys, calendarNotesByKey, lang)
         }
     }
 
@@ -518,16 +568,18 @@ fun BibleWeeklyCalendarStrip(
     modifier: Modifier = Modifier,
     calendarNotesByKey: Map<String, BibleCalendarNoteEntity> = emptyMap()
 ) {
+    val appLanguage = LocalAppLanguage.current
     val isoFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     val todayIso = remember { isoFormat.format(Calendar.getInstance().time) }
     val readingsByDate = remember(allEnrichedItems) {
         allEnrichedItems.groupBy { it.scheduledDateIso }
     }
-    val weekCells = remember(readingsByDate, checkedChapterKeys, todayIso, calendarNotesByKey) {
+    val weekCells = remember(readingsByDate, checkedChapterKeys, todayIso, calendarNotesByKey, appLanguage) {
         BibleCalendarHelper.buildCurrentWeekStrip(
             readingsByDate = readingsByDate,
             checkedChapterKeys = checkedChapterKeys,
-            calendarNotesByKey = calendarNotesByKey
+            calendarNotesByKey = calendarNotesByKey,
+            lang = appLanguage
         )
     }
     val streakStats = remember(readingsByDate, todayIso) {
@@ -560,7 +612,7 @@ fun BibleWeeklyCalendarStrip(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Semaine en cours",
+                        text = L("Semaine en cours", "This week", "Semana actual"),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -582,7 +634,7 @@ fun BibleWeeklyCalendarStrip(
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
-                                    text = "${streakStats.currentStreakDays}j",
+                                    text = "${streakStats.currentStreakDays}${L("j", "d", "d")}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -600,7 +652,7 @@ fun BibleWeeklyCalendarStrip(
                         .testTag("open_full_bible_calendar_button")
                 ) {
                     Text(
-                        text = "Calendrier complet",
+                        text = L("Calendrier complet", "Full calendar", "Calendario completo"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -673,7 +725,7 @@ fun BibleWeeklyCalendarStrip(
                             if (cell.state == BibleCalendarDayState.READ) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
-                                    contentDescription = "Lu",
+                                    contentDescription = L("Lu", "Read", "Leído"),
                                     tint = MaterialTheme.colorScheme.tertiary,
                                     modifier = Modifier.size(12.dp)
                                 )
@@ -693,7 +745,7 @@ fun BibleWeeklyCalendarStrip(
                             if (cell.hasNotes) {
                                 Icon(
                                     imageVector = Icons.Default.EditNote,
-                                    contentDescription = "Note enregistrée",
+                                    contentDescription = L("Note enregistrée", "Saved note", "Nota guardada"),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(11.dp)
                                 )
@@ -727,16 +779,30 @@ fun BibleWeeklyCalendarStrip(
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Icon(
                                 imageVector = if (allTodayDone) Icons.Default.CheckCircle else Icons.Outlined.Circle,
-                                contentDescription = if (allTodayDone) "Lecture du jour cochée" else "Cocher la lecture du jour",
+                                contentDescription = if (allTodayDone) {
+                                    L("Lecture du jour cochée", "Today's reading completed", "Lectura de hoy completada")
+                                } else {
+                                    L("Cocher la lecture du jour", "Check today's reading", "Marcar la lectura de hoy")
+                                },
                                 tint = if (allTodayDone) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (allTodayDone) {
-                                    "Aujourd'hui lu : ${todayReadings.joinToString(" · ") { "${it.displayBook} ${it.displayChapters}" }}"
+                                    val summary = todayReadings.joinToString(" · ") { "${it.displayBook} ${it.displayChapters}" }
+                                    L(
+                                        "Aujourd'hui lu : $summary",
+                                        "Read today: $summary",
+                                        "Leído hoy: $summary"
+                                    )
                                 } else {
-                                    "À lire aujourd'hui : ${nextToday.displayBook} ${nextToday.displayChapters}"
+                                    val target = "${nextToday.displayBook} ${nextToday.displayChapters}"
+                                    L(
+                                        "À lire aujourd'hui : $target",
+                                        "Today's reading: $target",
+                                        "Lectura de hoy: $target"
+                                    )
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
@@ -780,12 +846,11 @@ fun BibleReadingCalendarComponent(
     onSaveDateNote: (dateIso: String, content: String) -> Unit = { _, _ -> },
     onSaveChapterNote: (dateIso: String, chapterFullLabel: String, content: String) -> Unit = { _, _, _ -> }
 ) {
+    val appLanguage = LocalAppLanguage.current
     val adaptiveInfo = LocalAdaptiveWindowInfo.current
     val todayCal = remember { Calendar.getInstance() }
     val isoFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     val todayIso = remember { isoFormat.format(todayCal.time) }
-    val monthFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.FRENCH) }
-    val fullDayFormat = remember { SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRENCH) }
 
     val startingDateIso = initialSelectedDateIso ?: todayIso
     val startingCal = remember(startingDateIso) {
@@ -805,13 +870,9 @@ fun BibleReadingCalendarComponent(
         uiState.allEnrichedItems.groupBy { it.scheduledDateIso }
     }
 
-    val monthTitle = remember(viewedYear, viewedMonth) {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, viewedYear)
-            set(Calendar.MONTH, viewedMonth)
-            set(Calendar.DAY_OF_MONTH, 1)
-        }
-        monthFormat.format(cal.time).replaceFirstChar { it.uppercase() }
+    val monthTitle = remember(viewedYear, viewedMonth, appLanguage) {
+        AppDateLocalization.formatMonthYear(viewedYear, viewedMonth, appLanguage)
+            .replaceFirstChar { it.uppercase(appLanguage.locale) }
     }
 
     val (calendarCells, monthSummary) = remember(
@@ -820,7 +881,8 @@ fun BibleReadingCalendarComponent(
         readingsByDate,
         uiState.checkedChapterKeys,
         uiState.calendarNotesByKey,
-        todayIso
+        todayIso,
+        appLanguage
     ) {
         BibleCalendarHelper.buildMonthGrid(
             year = viewedYear,
@@ -828,7 +890,8 @@ fun BibleReadingCalendarComponent(
             readingsByDate = readingsByDate,
             checkedChapterKeys = uiState.checkedChapterKeys,
             todayIso = todayIso,
-            calendarNotesByKey = uiState.calendarNotesByKey
+            calendarNotesByKey = uiState.calendarNotesByKey,
+            lang = appLanguage
         )
     }
 
@@ -840,11 +903,15 @@ fun BibleReadingCalendarComponent(
         readingsByDate[selectedDateIso].orEmpty()
     }
 
-    val selectedDayDisplayLabel = remember(selectedDateIso) {
+    val selectedDayDisplayLabel = remember(selectedDateIso, appLanguage) {
         runCatching {
             val parsed = isoFormat.parse(selectedDateIso)
-            if (parsed != null) fullDayFormat.format(parsed).replaceFirstChar { it.uppercase() }
-            else selectedDateIso
+            if (parsed != null) {
+                AppDateLocalization.formatFullDateWithWeekday(parsed.time, appLanguage)
+                    .replaceFirstChar { it.uppercase(appLanguage.locale) }
+            } else {
+                selectedDateIso
+            }
         }.getOrDefault(selectedDateIso)
     }
 
@@ -1065,13 +1132,21 @@ private fun BibleCalendarStreakAndMonthCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "${streakStats.currentStreakDays} jour(s)",
+                                text = L(
+                                    "${streakStats.currentStreakDays} jour(s)",
+                                    "${streakStats.currentStreakDays} day(s)",
+                                    "${streakStats.currentStreakDays} día(s)"
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
                             )
                             Text(
-                                text = "Série · Record ${streakStats.bestStreakDays}j",
+                                text = L(
+                                    "Série · Record ${streakStats.bestStreakDays}j",
+                                    "Streak · Best ${streakStats.bestStreakDays}d",
+                                    "Racha · Récord ${streakStats.bestStreakDays}d"
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -1165,7 +1240,7 @@ private fun BibleCalendarMonthGridCard(
                         .desktopPointerHover()
                         .testTag("bible_cal_prev_month")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Mois précédent")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = L("Mois précédent", "Previous month", "Mes anterior"))
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1175,7 +1250,11 @@ private fun BibleCalendarMonthGridCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${monthSummary.readDays}/${monthSummary.totalScheduledDays} jours terminés",
+                        text = L(
+                            "${monthSummary.readDays}/${monthSummary.totalScheduledDays} jours terminés",
+                            "${monthSummary.readDays}/${monthSummary.totalScheduledDays} days done",
+                            "${monthSummary.readDays}/${monthSummary.totalScheduledDays} días completados"
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1191,7 +1270,7 @@ private fun BibleCalendarMonthGridCard(
                     ) {
                         Icon(Icons.Default.Today, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(3.dp))
-                        Text("Auj.", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(L("Auj.", "Today", "Hoy"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     IconButton(
                         onClick = onNextMonth,
@@ -1199,7 +1278,7 @@ private fun BibleCalendarMonthGridCard(
                             .desktopPointerHover()
                             .testTag("bible_cal_next_month")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Mois suivant")
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = L("Mois suivant", "Next month", "Mes siguiente"))
                     }
                 }
             }
@@ -1212,34 +1291,38 @@ private fun BibleCalendarMonthGridCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CalendarStatusLegendBadge(
-                    label = "${monthSummary.readDays} lu(s)",
+                    label = L("${monthSummary.readDays} lu(s)", "${monthSummary.readDays} read", "${monthSummary.readDays} leído(s)"),
                     dotColor = MaterialTheme.colorScheme.tertiary,
                     bgColor = MaterialTheme.colorScheme.tertiaryContainer,
                     fgColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 if (monthSummary.partialDays > 0) {
                     CalendarStatusLegendBadge(
-                        label = "${monthSummary.partialDays} en cours",
+                        label = L("${monthSummary.partialDays} en cours", "${monthSummary.partialDays} in progress", "${monthSummary.partialDays} en curso"),
                         dotColor = MaterialTheme.colorScheme.secondary,
                         bgColor = MaterialTheme.colorScheme.secondaryContainer,
                         fgColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
                 CalendarStatusLegendBadge(
-                    label = "${monthSummary.missedDays} manqué(s)",
+                    label = L("${monthSummary.missedDays} manqué(s)", "${monthSummary.missedDays} missed", "${monthSummary.missedDays} perdido(s)"),
                     dotColor = MaterialTheme.colorScheme.error,
                     bgColor = MaterialTheme.colorScheme.errorContainer,
                     fgColor = MaterialTheme.colorScheme.onErrorContainer
                 )
                 CalendarStatusLegendBadge(
-                    label = "${monthSummary.upcomingDays} à venir",
+                    label = L("${monthSummary.upcomingDays} à venir", "${monthSummary.upcomingDays} upcoming", "${monthSummary.upcomingDays} próximos"),
                     dotColor = MaterialTheme.colorScheme.primary,
                     bgColor = MaterialTheme.colorScheme.primaryContainer,
                     fgColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 if (monthSummary.notedDays > 0) {
                     CalendarStatusLegendBadge(
-                        label = "${monthSummary.notedDays} jour(s) noté(s)",
+                        label = L(
+                            "${monthSummary.notedDays} jour(s) noté(s)",
+                            "${monthSummary.notedDays} noted day(s)",
+                            "${monthSummary.notedDays} día(s) con nota"
+                        ),
                         dotColor = MaterialTheme.colorScheme.tertiary,
                         bgColor = MaterialTheme.colorScheme.surfaceVariant,
                         fgColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1249,7 +1332,8 @@ private fun BibleCalendarMonthGridCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            val dayHeaders = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
+            val appLanguage = LocalAppLanguage.current
+            val dayHeaders = AppDateLocalization.weekdayHeadersMonFirst(appLanguage)
             Row(modifier = Modifier.fillMaxWidth()) {
                 dayHeaders.forEach { header ->
                     Text(
@@ -1342,7 +1426,7 @@ private fun BibleCalendarMonthGridCard(
                                                 Spacer(modifier = Modifier.width(2.dp))
                                                 Icon(
                                                     imageVector = Icons.Default.EditNote,
-                                                    contentDescription = "${cell.noteCount} note(s)",
+                                                    contentDescription = L("${cell.noteCount} note(s)", "${cell.noteCount} note(s)", "${cell.noteCount} nota(s)"),
                                                     tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(11.dp)
                                                 )
@@ -1353,7 +1437,7 @@ private fun BibleCalendarMonthGridCard(
                                             BibleCalendarDayState.READ -> {
                                                 Icon(
                                                     imageVector = Icons.Default.Check,
-                                                    contentDescription = "Terminé",
+                                                    contentDescription = L("Terminé", "Completed", "Completado"),
                                                     tint = MaterialTheme.colorScheme.tertiary,
                                                     modifier = Modifier.size(13.dp)
                                                 )
@@ -1459,7 +1543,11 @@ private fun BibleCalendarSelectedDayCard(
                     )
                     if (readings.isNotEmpty()) {
                         Text(
-                            text = "$completedDayChapters / $totalDayChapters chapitre(s) coché(s)",
+                            text = L(
+                                "$completedDayChapters / $totalDayChapters chapitre(s) coché(s)",
+                                "$completedDayChapters / $totalDayChapters chapter(s) checked",
+                                "$completedDayChapters / $totalDayChapters capítulo(s) marcado(s)"
+                            ),
                             style = MaterialTheme.typography.labelMedium,
                             color = if (allDayCompleted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
@@ -1473,7 +1561,7 @@ private fun BibleCalendarSelectedDayCard(
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = "Aujourd'hui",
+                            text = L("Aujourd'hui", "Today", "Hoy"),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
@@ -1509,12 +1597,17 @@ private fun BibleCalendarSelectedDayCard(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Aucune lecture planifiée à cette date",
+                            text = L("Aucune lecture planifiée à cette date", "No reading scheduled for this date", "No hay lectura programada para esta fecha"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
+                        val startLabel = firstPlanDateStr ?: L("début du plan", "plan start", "inicio del plan")
                         Text(
-                            text = "Cycle démarré le ${firstPlanDateStr ?: "début du plan"}. Vous pouvez tout de même enregistrer une note pour cette date ci-dessus.",
+                            text = L(
+                                "Cycle démarré le $startLabel. Vous pouvez tout de même enregistrer une note pour cette date ci-dessus.",
+                                "Cycle started on $startLabel. You can still save a note for this date above.",
+                                "Ciclo iniciado el $startLabel. Aún puedes guardar una nota para esta fecha arriba."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -1564,9 +1657,13 @@ private fun BibleCalendarSelectedDayCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (allDayCompleted) {
-                            "Journée terminée (appuyer pour décocher)"
+                            L(
+                                "Journée terminée (appuyer pour décocher)",
+                                "Day completed (tap to uncheck)",
+                                "Día completado (toca para desmarcar)"
+                            )
                         } else {
-                            "Tout cocher pour ce jour"
+                            L("Tout cocher pour ce jour", "Check all for this day", "Marcar todo este día")
                         },
                         fontWeight = FontWeight.Bold
                     )
@@ -1574,17 +1671,18 @@ private fun BibleCalendarSelectedDayCard(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+                val appLanguage = LocalAppLanguage.current
                 readings.forEach { item ->
                     val isDone = item.isCompletedForPlan
-                    val chapters = remember(item.displayBook, item.displayChapters) {
-                        BibleCalendarHelper.extractChapters(item.displayBook, item.displayChapters)
+                    val chapters = remember(item.canonicalBook, item.canonicalChapters, appLanguage) {
+                        BibleCalendarHelper.extractChapters(item.canonicalBook, item.canonicalChapters, appLanguage)
                     }
                     val (checkedChCount, totalChCount) = remember(item, checkedChapterKeys) {
                         BibleCalendarHelper.countCheckedChaptersForItem(item, checkedChapterKeys)
                     }
                     val chapterNotesForReading = remember(chapters, calendarNotesByKey) {
                         chapters.mapNotNull { unit ->
-                            calendarNotesByKey[BibleCalendarNoteEntity.chapterKey(unit.fullLabel)]?.let { note ->
+                            calendarNotesByKey[BibleCalendarNoteEntity.chapterKey(unit.storageFullLabel)]?.let { note ->
                                 unit to note
                             }
                         }
@@ -1620,7 +1718,11 @@ private fun BibleCalendarSelectedDayCard(
                                 ) {
                                     Icon(
                                         imageVector = if (isDone) Icons.Default.CheckCircle else Icons.Outlined.Circle,
-                                        contentDescription = if (isDone) "Marquer comme non lu" else "Marquer comme lu",
+                                        contentDescription = if (isDone) {
+                                            L("Marquer comme non lu", "Mark as unread", "Marcar como no leído")
+                                        } else {
+                                            L("Marquer comme lu", "Mark as read", "Marcar como leído")
+                                        },
                                         tint = if (isDone) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(28.dp)
                                     )
@@ -1634,7 +1736,7 @@ private fun BibleCalendarSelectedDayCard(
                                         textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
                                     )
                                     Text(
-                                        text = "${item.themeGroupLabel} · $checkedChCount/$totalChCount chap.",
+                                        text = "${item.themeGroupLabel} · $checkedChCount/$totalChCount ${L("chap.", "ch.", "cap.")}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -1645,7 +1747,7 @@ private fun BibleCalendarSelectedDayCard(
 
                             if (chapters.size > 1) {
                                 Text(
-                                    text = "Cocher chapitre par chapitre :",
+                                    text = L("Cocher chapitre par chapitre :", "Check chapter by chapter:", "Marcar capítulo por capítulo:"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1692,7 +1794,7 @@ private fun BibleCalendarSelectedDayCard(
 
                             // Notes textuelles associées à chaque chapitre
                             Text(
-                                text = "Notes par chapitre :",
+                                text = L("Notes par chapitre :", "Chapter notes:", "Notas por capítulo:"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -1702,14 +1804,18 @@ private fun BibleCalendarSelectedDayCard(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 chapters.forEach { chapter ->
-                                    val savedChapNote = calendarNotesByKey[BibleCalendarNoteEntity.chapterKey(chapter.fullLabel)]
+                                    val savedChapNote = calendarNotesByKey[BibleCalendarNoteEntity.chapterKey(chapter.storageFullLabel)]
                                     val hasChapNote = savedChapNote != null
                                     FilterChip(
                                         selected = hasChapNote,
-                                        onClick = { onOpenChapterNoteEditor(item, chapter.fullLabel) },
+                                        onClick = { onOpenChapterNoteEditor(item, chapter.storageFullLabel) },
                                         label = {
                                             Text(
-                                                text = if (hasChapNote) "${chapter.shortChipLabel} · Note" else "+ ${chapter.shortChipLabel}",
+                                                text = if (hasChapNote) {
+                                                    "${chapter.shortChipLabel} · ${L("Note", "Note", "Nota")}"
+                                                } else {
+                                                    "+ ${chapter.shortChipLabel}"
+                                                },
                                                 fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
@@ -1743,7 +1849,7 @@ private fun BibleCalendarSelectedDayCard(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .desktopPointerHover()
-                                                .clickable { onOpenChapterNoteEditor(item, unit.fullLabel) }
+                                                .clickable { onOpenChapterNoteEditor(item, unit.storageFullLabel) }
                                         ) {
                                             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
                                                 Text(
@@ -1774,7 +1880,11 @@ private fun BibleCalendarSelectedDayCard(
                                         .clickable { onOpenNoteEditor(item) }
                                 ) {
                                     Text(
-                                        text = "📝 Note globale de portion : ${item.entity.notes.orEmpty()}",
+                                        text = L(
+                                            "📝 Note globale de portion : ${item.entity.notes.orEmpty()}",
+                                            "📝 Overall portion note: ${item.entity.notes.orEmpty()}",
+                                            "📝 Nota general de la porción: ${item.entity.notes.orEmpty()}"
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 2,
@@ -1786,7 +1896,7 @@ private fun BibleCalendarSelectedDayCard(
 
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
-                                    onClick = { onOpenChapterNoteEditor(item, chapters.firstOrNull()?.fullLabel) },
+                                    onClick = { onOpenChapterNoteEditor(item, chapters.firstOrNull()?.storageFullLabel) },
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     modifier = Modifier
@@ -1796,7 +1906,11 @@ private fun BibleCalendarSelectedDayCard(
                                     Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = if (chapterNotesForReading.isEmpty()) "Note chapitre" else "Notes (${chapterNotesForReading.size})",
+                                        text = if (chapterNotesForReading.isEmpty()) {
+                                            L("Note chapitre", "Chapter note", "Nota capítulo")
+                                        } else {
+                                            L("Notes (${chapterNotesForReading.size})", "Notes (${chapterNotesForReading.size})", "Notas (${chapterNotesForReading.size})")
+                                        },
                                         fontSize = 12.sp
                                     )
                                 }
@@ -1808,7 +1922,7 @@ private fun BibleCalendarSelectedDayCard(
                                 ) {
                                     Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Lire sur jw.org", fontSize = 12.sp)
+                                    Text(L("Lire sur jw.org", "Read on jw.org", "Leer en jw.org"), fontSize = 12.sp)
                                 }
                             }
                         }
@@ -1827,6 +1941,7 @@ private fun BibleCalendarDateNoteCard(
     onSaveDateNote: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     var isEditing by remember(selectedDateIso) { mutableStateOf(false) }
     var draftText by remember(selectedDateIso, savedNote?.content) {
         mutableStateOf(savedNote?.content.orEmpty())
@@ -1868,7 +1983,7 @@ private fun BibleCalendarDateNoteCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Note de cette date",
+                        text = L("Note de cette date", "Note for this date", "Nota de esta fecha"),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1883,9 +1998,9 @@ private fun BibleCalendarDateNoteCard(
                 ) {
                     Text(
                         text = when {
-                            isEditing -> "Réduire"
-                            savedNote != null -> "Modifier"
-                            else -> "Ajouter"
+                            isEditing -> L("Réduire", "Collapse", "Contraer")
+                            savedNote != null -> L("Modifier", "Edit", "Editar")
+                            else -> L("Ajouter", "Add", "Añadir")
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -1905,7 +2020,11 @@ private fun BibleCalendarDateNoteCard(
                     )
                 } else {
                     Text(
-                        text = "Enregistrez un point marquant, une prière ou un rappel personnel pour le $selectedDayLabel.",
+                        text = L(
+                            "Enregistrez un point marquant, une prière ou un rappel personnel pour le $selectedDayLabel.",
+                            "Save a key takeaway, prayer thought, or personal reminder for $selectedDayLabel.",
+                            "Guarda una idea clave, oración o recordatorio personal para el $selectedDayLabel."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -1920,10 +2039,14 @@ private fun BibleCalendarDateNoteCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("bible_date_note_input"),
-                    label = { Text("Note pour le $selectedDateIso") },
+                    label = { Text(L("Note pour le $selectedDateIso", "Note for $selectedDateIso", "Nota para el $selectedDateIso")) },
                     placeholder = {
                         Text(
-                            "Ex : Point principal retenu aujourd'hui et application personnelle…",
+                            L(
+                                "Ex : Point principal retenu aujourd'hui et application personnelle…",
+                                "E.g.: Main point remembered today and personal application…",
+                                "Ej.: Punto principal de hoy y aplicación personal…"
+                            ),
                             fontSize = 12.sp
                         )
                     },
@@ -1942,7 +2065,11 @@ private fun BibleCalendarDateNoteCard(
                                 draftText = ""
                                 onSaveDateNote("")
                                 isEditing = false
-                                Toast.makeText(context, "Note de la date supprimée", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    txt("Note de la date supprimée", "Date note deleted", "Nota de la fecha eliminada", appLanguage),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             },
                             modifier = Modifier.testTag("bible_date_note_delete_button")
                         ) {
@@ -1953,7 +2080,7 @@ private fun BibleCalendarDateNoteCard(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Effacer", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                            Text(L("Effacer", "Clear", "Borrar"), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                         }
                     } else {
                         Spacer(modifier = Modifier.width(1.dp))
@@ -1963,7 +2090,11 @@ private fun BibleCalendarDateNoteCard(
                         onClick = {
                             onSaveDateNote(draftText)
                             isEditing = false
-                            Toast.makeText(context, "Note de la date enregistrée", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                txt("Note de la date enregistrée", "Date note saved", "Nota de la fecha guardada", appLanguage),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -1971,7 +2102,7 @@ private fun BibleCalendarDateNoteCard(
                             .desktopPointerHover()
                             .testTag("bible_date_note_save_button")
                     ) {
-                        Text("Enregistrer", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(L("Enregistrer", "Save", "Guardar"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1989,21 +2120,30 @@ private fun BibleChapterAndDateNoteDialog(
     onSaveChapterNote: (dateIso: String, chapterFullLabel: String, content: String) -> Unit
 ) {
     val context = LocalContext.current
-    val chapters = remember(request.readingItem) {
+    val appLanguage = LocalAppLanguage.current
+    val chapters = remember(request.readingItem, appLanguage) {
         request.readingItem?.let {
-            BibleCalendarHelper.extractChapters(it.displayBook, it.displayChapters)
+            BibleCalendarHelper.extractChapters(it.canonicalBook, it.canonicalChapters, appLanguage)
         }.orEmpty()
     }
 
-    // "" représente la note de la date ; sinon fullLabel d'un chapitre (ex: "Genèse 2")
-    var activeTargetLabel by remember(request) {
-        mutableStateOf(request.initialChapterFullLabel ?: chapters.firstOrNull()?.fullLabel.orEmpty())
+    // "" représente la note de la date ; sinon storageFullLabel canonique d'un chapitre (ex: "Genèse 2")
+    var activeTargetStorageLabel by remember(request) {
+        mutableStateOf(request.initialChapterFullLabel ?: chapters.firstOrNull()?.storageFullLabel.orEmpty())
     }
-    val activeKey = remember(activeTargetLabel, request.dateIso) {
-        if (activeTargetLabel.isBlank()) {
+    val activeTargetDisplayLabel = remember(activeTargetStorageLabel, chapters) {
+        if (activeTargetStorageLabel.isBlank()) {
+            ""
+        } else {
+            chapters.firstOrNull { it.storageFullLabel == activeTargetStorageLabel }?.fullLabel
+                ?: activeTargetStorageLabel
+        }
+    }
+    val activeKey = remember(activeTargetStorageLabel, request.dateIso) {
+        if (activeTargetStorageLabel.isBlank()) {
             BibleCalendarNoteEntity.dateKey(request.dateIso)
         } else {
-            BibleCalendarNoteEntity.chapterKey(activeTargetLabel)
+            BibleCalendarNoteEntity.chapterKey(activeTargetStorageLabel)
         }
     }
     var noteContent by remember(activeKey, calendarNotesByKey[activeKey]?.content) {
@@ -2026,17 +2166,25 @@ private fun BibleChapterAndDateNoteDialog(
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = if (activeTargetLabel.isBlank()) {
-                        "Note du ${request.dayLabel}"
+                    text = if (activeTargetDisplayLabel.isBlank()) {
+                        L(
+                            "Note du ${request.dayLabel}",
+                            "Note for ${request.dayLabel}",
+                            "Nota del ${request.dayLabel}"
+                        )
                     } else {
-                        "Note — $activeTargetLabel"
+                        L("Note — $activeTargetDisplayLabel", "Note — $activeTargetDisplayLabel", "Nota — $activeTargetDisplayLabel")
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "Enregistrée localement dans Room et incluse dans l'export",
+                    text = L(
+                        "Enregistrée localement dans Room et incluse dans l'export",
+                        "Saved locally in Room and included in exports",
+                        "Guardada localmente en Room e incluida en la exportación"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2051,7 +2199,11 @@ private fun BibleChapterAndDateNoteDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Sélectionner le chapitre ou la date :",
+                    text = L(
+                        "Sélectionner le chapitre ou la date :",
+                        "Select chapter or date:",
+                        "Seleccionar capítulo o fecha:"
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2062,10 +2214,10 @@ private fun BibleChapterAndDateNoteDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     chapters.forEach { unit ->
-                        val hasSaved = calendarNotesByKey.containsKey(BibleCalendarNoteEntity.chapterKey(unit.fullLabel))
+                        val hasSaved = calendarNotesByKey.containsKey(BibleCalendarNoteEntity.chapterKey(unit.storageFullLabel))
                         FilterChip(
-                            selected = activeTargetLabel == unit.fullLabel,
-                            onClick = { activeTargetLabel = unit.fullLabel },
+                            selected = activeTargetStorageLabel == unit.storageFullLabel,
+                            onClick = { activeTargetStorageLabel = unit.storageFullLabel },
                             label = {
                                 Text(
                                     text = if (hasSaved) "${unit.shortChipLabel} ✓" else unit.shortChipLabel,
@@ -2078,12 +2230,13 @@ private fun BibleChapterAndDateNoteDialog(
                     }
 
                     val hasDateSaved = calendarNotesByKey.containsKey(BibleCalendarNoteEntity.dateKey(request.dateIso))
+                    val dateChipLabel = L("Date (${request.dateIso})", "Date (${request.dateIso})", "Fecha (${request.dateIso})")
                     FilterChip(
-                        selected = activeTargetLabel.isBlank(),
-                        onClick = { activeTargetLabel = "" },
+                        selected = activeTargetStorageLabel.isBlank(),
+                        onClick = { activeTargetStorageLabel = "" },
                         label = {
                             Text(
-                                text = if (hasDateSaved) "Date (${request.dateIso}) ✓" else "Date (${request.dateIso})",
+                                text = if (hasDateSaved) "$dateChipLabel ✓" else dateChipLabel,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -2101,16 +2254,28 @@ private fun BibleChapterAndDateNoteDialog(
                         .testTag("bible_chapter_note_input"),
                     label = {
                         Text(
-                            if (activeTargetLabel.isBlank()) {
-                                "Réflexion pour le ${request.dateIso}"
+                            if (activeTargetDisplayLabel.isBlank()) {
+                                L(
+                                    "Réflexion pour le ${request.dateIso}",
+                                    "Reflection for ${request.dateIso}",
+                                    "Reflexión para el ${request.dateIso}"
+                                )
                             } else {
-                                "Notes sur $activeTargetLabel"
+                                L(
+                                    "Notes sur $activeTargetDisplayLabel",
+                                    "Notes on $activeTargetDisplayLabel",
+                                    "Notas sobre $activeTargetDisplayLabel"
+                                )
                             }
                         )
                     },
                     placeholder = {
                         Text(
-                            "Versets clés, qualités de Jéhovah, leçons pratiques à appliquer…",
+                            L(
+                                "Versets clés, qualités de Jéhovah, leçons pratiques à appliquer…",
+                                "Key verses, Jehovah's qualities, practical lessons to apply…",
+                                "Textos clave, cualidades de Jehová, lecciones prácticas…"
+                            ),
                             style = MaterialTheme.typography.bodySmall
                         )
                     },
@@ -2122,13 +2287,17 @@ private fun BibleChapterAndDateNoteDialog(
                 if (calendarNotesByKey.containsKey(activeKey)) {
                     TextButton(
                         onClick = {
-                            if (activeTargetLabel.isBlank()) {
+                            if (activeTargetStorageLabel.isBlank()) {
                                 onSaveDateNote(request.dateIso, "")
                             } else {
-                                onSaveChapterNote(request.dateIso, activeTargetLabel, "")
+                                onSaveChapterNote(request.dateIso, activeTargetStorageLabel, "")
                             }
                             noteContent = ""
-                            Toast.makeText(context, "Note supprimée", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                txt("Note supprimée", "Note deleted", "Nota eliminada", appLanguage),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         },
                         modifier = Modifier.align(Alignment.End)
                     ) {
@@ -2139,7 +2308,7 @@ private fun BibleChapterAndDateNoteDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Supprimer cette note", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        Text(L("Supprimer cette note", "Delete this note", "Eliminar esta nota"), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                     }
                 }
             }
@@ -2147,22 +2316,26 @@ private fun BibleChapterAndDateNoteDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (activeTargetLabel.isBlank()) {
+                    if (activeTargetStorageLabel.isBlank()) {
                         onSaveDateNote(request.dateIso, noteContent)
                     } else {
-                        onSaveChapterNote(request.dateIso, activeTargetLabel, noteContent)
+                        onSaveChapterNote(request.dateIso, activeTargetStorageLabel, noteContent)
                     }
-                    Toast.makeText(context, "Note enregistrée", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        txt("Note enregistrée", "Note saved", "Nota guardada", appLanguage),
+                        Toast.LENGTH_SHORT
+                    ).show()
                     onDismiss()
                 },
                 modifier = Modifier.testTag("bible_chapter_note_save_button")
             ) {
-                Text("Enregistrer")
+                Text(L("Enregistrer", "Save", "Guardar"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("Fermer")
+                Text(L("Fermer", "Close", "Cerrar"))
             }
         }
     )

@@ -1,8 +1,8 @@
 package com.example.ui.agent
 
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
+import com.example.ui.common.InAppLinkBrowserDialog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -111,7 +111,14 @@ import com.example.data.local.StudyThemeCategory
 import com.example.data.local.StudyThemeIdea
 import com.example.data.remote.JwAgentStudyMode
 import com.example.data.remote.JwOrgAgentSearchService
+import com.example.data.remote.JwOrgContentService
 import com.example.data.remote.JwOrgVerifiedSource
+import com.example.i18n.AppDateLocalization
+import com.example.i18n.AppLanguage
+import com.example.i18n.L
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.StudyContentLocalization
+import com.example.i18n.txt
 import com.example.ui.adaptive.desktopPointerHover
 import com.example.ui.study.FamilyCalendarHelper
 import com.example.ui.theme.ForestGreenContainer
@@ -121,13 +128,29 @@ import com.example.ui.theme.warmScreenBackgroundBrush
 import java.util.Calendar
 import java.util.Locale
 
-private val STARTER_PROMPTS = listOf(
-    "Trouve 3 thèmes d'étude ≥ 1 h sur jw.org et wol.jw.org pour notre culte en famille",
-    "Des idées de culte familial (1 h minimum) avec activités pour enfants",
-    "Propose 3 thèmes d'étude individuelle ≥ 1 h sur la foi et la prière (jw.org / WOL)",
-    "Sujets sur jw.org et wol.jw.org pour adolescents face aux pressions scolaires",
-    "Thèmes sur jw.org et wol.jw.org concernant la patience et la paix dans le couple"
-)
+private fun starterPrompts(lang: AppLanguage): List<String> = when (lang) {
+    AppLanguage.FRENCH -> listOf(
+        "Trouve 3 thèmes d'étude ≥ 1 h sur jw.org et wol.jw.org pour notre culte en famille",
+        "Des idées de culte familial (1 h minimum) avec activités pour enfants",
+        "Propose 3 thèmes d'étude individuelle ≥ 1 h sur la foi et la prière (jw.org / WOL)",
+        "Sujets sur jw.org et wol.jw.org pour adolescents face aux pressions scolaires",
+        "Thèmes sur jw.org et wol.jw.org concernant la patience et la paix dans le couple"
+    )
+    AppLanguage.ENGLISH -> listOf(
+        "Find 3 study themes ≥ 1 hr on jw.org and wol.jw.org for our family worship",
+        "Family worship ideas (at least 1 hr) with interactive activities for children",
+        "Suggest 3 personal study themes ≥ 1 hr on faith and prayer (jw.org / WOL)",
+        "Topics on jw.org and wol.jw.org for teenagers facing peer pressure at school",
+        "Themes on jw.org and wol.jw.org about patience and peace in marriage"
+    )
+    AppLanguage.SPANISH -> listOf(
+        "Encuentra 3 temas de estudio ≥ 1 h en jw.org y wol.jw.org para nuestra adoración en familia",
+        "Ideas para la adoración en familia (mínimo 1 h) con actividades para niños",
+        "Propón 3 temas de estudio personal ≥ 1 h sobre la fe y la oración (jw.org / WOL)",
+        "Temas en jw.org y wol.jw.org para jóvenes ante las presiones escolares",
+        "Temas en jw.org y wol.jw.org sobre la paciencia y la paz en el matrimonio"
+    )
+}
 
 private data class PlanningPickerRequest(
     val themes: List<JwAgentProposedTheme>,
@@ -164,17 +187,19 @@ fun JwOrgAgentScreen(
         viewModel.addThemeToExistingLibrary(idea, category, targetAudience)
     },
     onNavigateToPlanning: (targetProfile: String) -> Unit = {},
-    onNavigateToThemes: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     var inputDraft by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
     var planningRequest by remember { mutableStateOf<PlanningPickerRequest?>(null) }
     var saveToThemesTarget by remember { mutableStateOf<StudyThemeIdea?>(null) }
     var bannerFeedback by remember { mutableStateOf<AgentBannerFeedback?>(null) }
+    var inAppBrowserTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     val hasPlanningData = familySessions.isNotEmpty() || personalSessions.isNotEmpty()
+    val prompts = remember(appLanguage) { starterPrompts(appLanguage) }
 
     BackHandler {
         onClose()
@@ -224,7 +249,7 @@ fun JwOrgAgentScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Retour",
+                                contentDescription = L("Retour", "Back", "Volver"),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -246,7 +271,7 @@ fun JwOrgAgentScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Agent jw.org & WOL",
+                                text = L("Agent jw.org & WOL", "jw.org & WOL Assistant", "Asistente jw.org y WOL"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -254,7 +279,11 @@ fun JwOrgAgentScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "jw.org & wol.jw.org · Séances ≥ 1 h",
+                                text = L(
+                                    "jw.org & wol.jw.org · Séances ≥ 1 h",
+                                    "jw.org & wol.jw.org · Sessions ≥ 1 hr",
+                                    "jw.org y wol.jw.org · Sesiones ≥ 1 h"
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold,
@@ -303,7 +332,7 @@ fun JwOrgAgentScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteSweep,
-                                    contentDescription = "Nouvelle conversation",
+                                    contentDescription = L("Nouvelle conversation", "New conversation", "Nueva conversación"),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -326,7 +355,7 @@ fun JwOrgAgentScreen(
                             onClick = { viewModel.setMode(mode) },
                             label = {
                                 Text(
-                                    text = mode.labelFr,
+                                    text = mode.localizedLabel(appLanguage),
                                     fontSize = 11.5.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 )
@@ -356,7 +385,7 @@ fun JwOrgAgentScreen(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = uiState.familySummaryLabel,
+                                text = StudyContentLocalization.translateObjective(uiState.familySummaryLabel, appLanguage),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -386,21 +415,19 @@ fun JwOrgAgentScreen(
                 ) {
                     item {
                         AgentWelcomeCard(
-                            familySummary = uiState.familySummaryLabel,
+                            familySummary = StudyContentLocalization.translateObjective(uiState.familySummaryLabel, appLanguage),
                             isOnline = uiState.isOnline,
+                            appLanguage = appLanguage,
                             onOpenWolHome = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(JwOrgAgentSearchService.WOL_FR_HOME_URL))
-                                    )
-                                }
+                                val wolUrl = JwOrgContentService.wolHomeUrl(appLanguage)
+                                inAppBrowserTarget = wolUrl to "wol.jw.org"
                             }
                         )
                     }
 
                     item {
                         Text(
-                            text = "Exemples de demandes rapides",
+                            text = L("Exemples de demandes rapides", "Quick prompt ideas", "Ejemplos de consultas rápidas"),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -408,7 +435,7 @@ fun JwOrgAgentScreen(
                         )
                     }
 
-                    items(STARTER_PROMPTS) { prompt ->
+                    items(prompts) { prompt ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surface,
@@ -459,14 +486,13 @@ fun JwOrgAgentScreen(
                         } else {
                             AssistantMessageCard(
                                 message = msg,
+                                appLanguage = appLanguage,
                                 savedCustomThemes = uiState.savedCustomThemes,
                                 isSearchingJwOrg = uiState.isSearchingJwOrg && msg.isStreaming && msg.text.isBlank(),
                                 onRetry = { viewModel.retryLastMessage() },
                                 onOpenUrl = { url ->
                                     if (JwOrgAgentSearchService.isStrictlyJwOrgUrl(url)) {
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                        }
+                                        inAppBrowserTarget = url to txt("Ressource jw.org", "jw.org resource", "Recurso jw.org", appLanguage)
                                     }
                                 },
                                 onSaveToExistingThemes = { idea ->
@@ -492,11 +518,19 @@ fun JwOrgAgentScreen(
                                 onShareText = { textToShare ->
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "Thèmes d'étude jw.org")
+                                        putExtra(
+                                            Intent.EXTRA_SUBJECT,
+                                            txt("Thèmes d'étude jw.org", "jw.org Study Themes", "Temas de estudio jw.org", appLanguage)
+                                        )
                                         putExtra(Intent.EXTRA_TEXT, textToShare)
                                     }
                                     runCatching {
-                                        context.startActivity(Intent.createChooser(shareIntent, "Partager les thèmes jw.org"))
+                                        context.startActivity(
+                                            Intent.createChooser(
+                                                shareIntent,
+                                                txt("Partager les thèmes jw.org", "Share jw.org themes", "Compartir temas de jw.org", appLanguage)
+                                            )
+                                        )
                                     }
                                 }
                             )
@@ -511,14 +545,22 @@ fun JwOrgAgentScreen(
                 val bannerText = when (fb) {
                     is AgentBannerFeedback.Planned -> {
                         val profileLabel = if (fb.targetProfile == StudyProgramSeedData.PROFILE_PERSONAL) {
-                            "Étude individuelle"
+                            L("Étude individuelle", "Personal Study", "Estudio personal")
                         } else {
-                            "Culte familial"
+                            L("Culte familial", "Family Worship", "Adoración en familia")
                         }
-                        "« ${fb.themeTitle} » planifié ($profileLabel · ${fb.dateLabel})"
+                        L(
+                            "« ${fb.themeTitle} » planifié ($profileLabel · ${fb.dateLabel})",
+                            "\"${fb.themeTitle}\" scheduled ($profileLabel · ${fb.dateLabel})",
+                            "«${fb.themeTitle}» programado ($profileLabel · ${fb.dateLabel})"
+                        )
                     }
                     is AgentBannerFeedback.SavedToLibrary ->
-                        "« ${fb.themeTitle} » ajouté aux thèmes d'étude (${fb.categoryLabel})"
+                        L(
+                            "« ${fb.themeTitle} » ajouté aux thèmes d'étude (${fb.categoryLabel})",
+                            "\"${fb.themeTitle}\" added to study themes (${fb.categoryLabel})",
+                            "«${fb.themeTitle}» añadido a los temas de estudio (${fb.categoryLabel})"
+                        )
                 }
                 Surface(
                     color = ForestGreenContainer,
@@ -560,30 +602,14 @@ fun JwOrgAgentScreen(
                                     modifier = Modifier.testTag("jw_agent_view_planning_button")
                                 ) {
                                     Text(
-                                        text = "Voir le planning",
+                                        text = L("Voir le planning", "View schedule", "Ver programa"),
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = ForestGreenOnContainer
                                     )
                                 }
                             }
-                            is AgentBannerFeedback.SavedToLibrary -> {
-                                TextButton(
-                                    onClick = {
-                                        bannerFeedback = null
-                                        onNavigateToThemes()
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                    modifier = Modifier.testTag("jw_agent_view_themes_button")
-                                ) {
-                                    Text(
-                                        text = "Voir les thèmes",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ForestGreenOnContainer
-                                    )
-                                }
-                            }
+                            is AgentBannerFeedback.SavedToLibrary -> Unit
                         }
                         IconButton(
                             onClick = { bannerFeedback = null },
@@ -591,7 +617,7 @@ fun JwOrgAgentScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Fermer",
+                                contentDescription = L("Fermer", "Close", "Cerrar"),
                                 tint = ForestGreenOnContainer,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -628,7 +654,11 @@ fun JwOrgAgentScreen(
                         onValueChange = { inputDraft = it },
                         placeholder = {
                             Text(
-                                text = "Thème ≥ 1 h sur jw.org ou wol.jw.org (ex. patience, couple…)",
+                                text = L(
+                                    "Thème ≥ 1 h sur jw.org ou wol.jw.org (ex. patience, couple…)",
+                                    "Theme ≥ 1 hr on jw.org or wol.jw.org (e.g., patience, marriage…)",
+                                    "Tema ≥ 1 h en jw.org o wol.jw.org (ej. paciencia, pareja…)"
+                                ),
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -682,7 +712,7 @@ fun JwOrgAgentScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Envoyer la demande"
+                                contentDescription = L("Envoyer la demande", "Send request", "Enviar consulta")
                             )
                         }
                     }
@@ -712,20 +742,22 @@ fun JwOrgAgentScreen(
                 bannerFeedback = AgentBannerFeedback.Planned(
                     themeTitle = idea.title,
                     targetProfile = targetProfile,
-                    dateLabel = session.mondayDateShortFr
+                    dateLabel = AppDateLocalization.formatShortDateFromIso(
+                        session.mondayDateIso,
+                        session.mondayDateShortFr,
+                        appLanguage
+                    )
                 )
                 planningRequest = null
             },
             onConfirmNewDate = { targetProfile, year, monthZero, day, idea ->
                 onInsertOnNewDate(targetProfile, year, monthZero, day, idea)
-                val monthsShort = listOf(
-                    "janv.", "févr.", "mars", "avr.", "mai", "juin",
-                    "juil.", "août", "sept.", "oct.", "nov.", "déc."
-                )
+                val shortM = AppDateLocalization.monthShort(monthZero, appLanguage)
+                val formattedDate = if (appLanguage == AppLanguage.ENGLISH) "$shortM $day" else "$day $shortM"
                 bannerFeedback = AgentBannerFeedback.Planned(
                     themeTitle = idea.title,
                     targetProfile = targetProfile,
-                    dateLabel = "$day ${monthsShort.getOrElse(monthZero) { "" }}"
+                    dateLabel = formattedDate
                 )
                 planningRequest = null
             }
@@ -740,10 +772,18 @@ fun JwOrgAgentScreen(
                 onSaveThemeToExistingLibrary(editedIdea, chosenCategory, chosenAudience)
                 bannerFeedback = AgentBannerFeedback.SavedToLibrary(
                     themeTitle = editedIdea.title,
-                    categoryLabel = chosenCategory.labelFr
+                    categoryLabel = chosenCategory.localizedLabel(appLanguage)
                 )
                 saveToThemesTarget = null
             }
+        )
+    }
+
+    inAppBrowserTarget?.let { (url, title) ->
+        InAppLinkBrowserDialog(
+            url = url,
+            title = title,
+            onDismiss = { inAppBrowserTarget = null }
         )
     }
 }
@@ -752,8 +792,10 @@ fun JwOrgAgentScreen(
 private fun AgentWelcomeCard(
     familySummary: String,
     isOnline: Boolean,
+    appLanguage: AppLanguage,
     onOpenWolHome: () -> Unit
 ) {
+    val wolHome = JwOrgContentService.wolHomeUrl(appLanguage)
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -780,16 +822,28 @@ private fun AgentWelcomeCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Recherche sur jw.org & wol.jw.org (≥ 1 h)",
+                        text = L(
+                            "Recherche sur jw.org & wol.jw.org (≥ 1 h)",
+                            "Search on jw.org & wol.jw.org (≥ 1 hr)",
+                            "Búsqueda en jw.org y wol.jw.org (≥ 1 h)"
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = if (isOnline) {
-                            "Exploration en direct sur jw.org + wol.jw.org/fr/wol/h/r30/lp-f"
+                            L(
+                                "Exploration en direct sur jw.org + $wolHome",
+                                "Live browsing on jw.org + $wolHome",
+                                "Exploración en vivo en jw.org + $wolHome"
+                            )
                         } else {
-                            "Mode hors-ligne : bibliothèque jw.org & WOL en cache Room"
+                            L(
+                                "Mode hors-ligne : bibliothèque jw.org & WOL en cache Room",
+                                "Offline mode: jw.org & WOL library from Room cache",
+                                "Modo sin conexión: biblioteca jw.org y WOL en caché Room"
+                            )
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
@@ -800,7 +854,11 @@ private fun AgentWelcomeCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Posez une question ou choisissez un sujet : l'agent interroge jw.org et wol.jw.org (Bibliothèque en ligne Watchtower) et structure chaque thème avec un programme complet d'au moins 1 heure (60 min minimum) adapté à votre foyer ($familySummary).",
+                text = L(
+                    "Posez une question ou choisissez un sujet : l'agent interroge jw.org et wol.jw.org (Bibliothèque en ligne Watchtower) et structure chaque thème avec un programme complet d'au moins 1 heure (60 min minimum) adapté à votre foyer ($familySummary).",
+                    "Ask a question or pick a topic: the assistant queries jw.org and wol.jw.org (Watchtower Online Library) and builds each theme with a full study plan of at least 1 hour (60 min minimum) tailored to your household ($familySummary).",
+                    "Haga una pregunta o elija un tema: el asistente consulta jw.org y wol.jw.org (Biblioteca en Línea Watchtower) y organiza cada tema con un programa completo de al menos 1 hora (60 min mínimo) adaptado a su hogar ($familySummary)."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 18.sp
@@ -823,7 +881,11 @@ private fun AgentWelcomeCard(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Ouvrir wol.jw.org/fr/wol/h/r30/lp-f",
+                    text = L(
+                        "Ouvrir ${wolHome.removePrefix("https://")}",
+                        "Open ${wolHome.removePrefix("https://")}",
+                        "Abrir ${wolHome.removePrefix("https://")}"
+                    ),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -862,6 +924,7 @@ private fun UserMessageBubble(message: JwAgentChatMessage) {
 @Composable
 private fun AssistantMessageCard(
     message: JwAgentChatMessage,
+    appLanguage: AppLanguage,
     savedCustomThemes: List<CustomStudyThemeEntity> = emptyList(),
     isSearchingJwOrg: Boolean,
     onRetry: () -> Unit,
@@ -872,9 +935,9 @@ private fun AssistantMessageCard(
 ) {
     var showSources by remember(message.id) { mutableStateOf(true) }
     var showFoundThemes by remember(message.id) { mutableStateOf(true) }
-    val proposedThemes = remember(message.id, message.text, message.verifiedSources, message.isStreaming, message.isError) {
+    val proposedThemes = remember(message.id, message.text, message.verifiedSources, message.isStreaming, message.isError, appLanguage) {
         if (!message.isStreaming && !message.isError) {
-            JwOrgAgentViewModel.extractThemesForPlanning(message)
+            JwOrgAgentViewModel.extractThemesForPlanning(message, appLanguage)
         } else {
             emptyList()
         }
@@ -884,6 +947,7 @@ private fun AssistantMessageCard(
     } else {
         StudyProgramSeedData.PROFILE_FAMILY
     }
+    val wolHome = JwOrgContentService.wolHomeUrl(appLanguage)
 
     Surface(
         shape = RoundedCornerShape(
@@ -916,10 +980,22 @@ private fun AssistantMessageCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = when {
-                            isSearchingJwOrg -> "Recherche sur jw.org et wol.jw.org…"
-                            message.isStreaming -> "Rédaction (séances ≥ 1 h)…"
-                            message.isError -> "Erreur de génération"
-                            else -> "Agent jw.org & WOL · ${message.mode.shortLabelFr}"
+                            isSearchingJwOrg -> L(
+                                "Recherche sur jw.org et wol.jw.org…",
+                                "Searching jw.org and wol.jw.org…",
+                                "Buscando en jw.org y wol.jw.org…"
+                            )
+                            message.isStreaming -> L(
+                                "Rédaction (séances ≥ 1 h)…",
+                                "Writing (sessions ≥ 1 hr)…",
+                                "Redactando (sesiones ≥ 1 h)…"
+                            )
+                            message.isError -> L("Erreur de génération", "Generation error", "Error de generación")
+                            else -> L(
+                                "Agent jw.org & WOL · ${message.mode.localizedShortLabel(appLanguage)}",
+                                "jw.org & WOL · ${message.mode.localizedShortLabel(appLanguage)}",
+                                "jw.org y WOL · ${message.mode.localizedShortLabel(appLanguage)}"
+                            )
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
@@ -936,7 +1012,7 @@ private fun AssistantMessageCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
-                            contentDescription = "Partager ces thèmes",
+                            contentDescription = L("Partager ces thèmes", "Share these themes", "Compartir estos temas"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(17.dp)
                         )
@@ -947,7 +1023,11 @@ private fun AssistantMessageCard(
             if (message.queriesExecuted.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Requêtes : ${message.queriesExecuted.joinToString(" · ")}",
+                    text = L(
+                        "Requêtes : ${message.queriesExecuted.joinToString(" · ")}",
+                        "Queries: ${message.queriesExecuted.joinToString(" · ")}",
+                        "Búsquedas: ${message.queriesExecuted.joinToString(" · ")}"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 10.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -965,7 +1045,11 @@ private fun AssistantMessageCard(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     Text(
-                        text = "Consultation de jw.org et wol.jw.org/fr/wol/h/r30/lp-f…",
+                        text = L(
+                            "Consultation de jw.org et ${wolHome.removePrefix("https://")}…",
+                            "Checking jw.org and ${wolHome.removePrefix("https://")}…",
+                            "Consultando jw.org y ${wolHome.removePrefix("https://")}…"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -984,7 +1068,7 @@ private fun AssistantMessageCard(
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Réessayer", fontSize = 12.sp)
+                    Text(L("Réessayer", "Retry", "Reintentar"), fontSize = 12.sp)
                 }
             } else {
                 val formatted = remember(message.text) { formatAgentMarkdown(message.text) }
@@ -1014,14 +1098,22 @@ private fun AssistantMessageCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Thèmes trouvés (${proposedThemes.size}) — Ajouter ou planifier",
+                        text = L(
+                            "Thèmes trouvés (${proposedThemes.size}) — Ajouter ou planifier",
+                            "Found themes (${proposedThemes.size}) — Save or schedule",
+                            "Temas encontrados (${proposedThemes.size}) — Guardar o programar"
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Icon(
                         imageVector = if (showFoundThemes) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (showFoundThemes) "Masquer les thèmes trouvés" else "Afficher les thèmes trouvés",
+                        contentDescription = if (showFoundThemes) {
+                            L("Masquer les thèmes trouvés", "Hide found themes", "Ocultar temas encontrados")
+                        } else {
+                            L("Afficher les thèmes trouvés", "Show found themes", "Mostrar temas encontrados")
+                        },
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1040,6 +1132,7 @@ private fun AssistantMessageCard(
                             ProposedAgentThemeCard(
                                 proposed = proposed,
                                 index = idx,
+                                appLanguage = appLanguage,
                                 isSavedInThemes = isSavedInThemes,
                                 onAddToExistingThemes = { onSaveToExistingThemes(proposed.idea) },
                                 onPlanAtChosenDate = {
@@ -1067,9 +1160,17 @@ private fun AssistantMessageCard(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (proposedThemes.size == 1) {
-                            "Insérer ce thème dans le planning"
+                            L(
+                                "Insérer ce thème dans le planning",
+                                "Insert this theme into schedule",
+                                "Insertar este tema en el programa"
+                            )
                         } else {
-                            "Choisir parmi les ${proposedThemes.size} thèmes pour le planning"
+                            L(
+                                "Choisir parmi les ${proposedThemes.size} thèmes pour le planning",
+                                "Choose among ${proposedThemes.size} themes for schedule",
+                                "Elegir entre los ${proposedThemes.size} temas para el programa"
+                            )
                         },
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -1092,14 +1193,22 @@ private fun AssistantMessageCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Sources jw.org vérifiées (${message.verifiedSources.size})",
+                        text = L(
+                            "Sources jw.org vérifiées (${message.verifiedSources.size})",
+                            "Verified jw.org sources (${message.verifiedSources.size})",
+                            "Fuentes verificadas de jw.org (${message.verifiedSources.size})"
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Icon(
                         imageVector = if (showSources) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (showSources) "Masquer les sources" else "Afficher les sources",
+                        contentDescription = if (showSources) {
+                            L("Masquer les sources", "Hide sources", "Ocultar fuentes")
+                        } else {
+                            L("Afficher les sources", "Show sources", "Mostrar fuentes")
+                        },
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1118,7 +1227,7 @@ private fun AssistantMessageCard(
                                 listOf(
                                     JwAgentProposedTheme(
                                         id = "${message.id}_card_$idx",
-                                        idea = JwOrgAgentViewModel.toStudyThemeIdea(source),
+                                        idea = JwOrgAgentViewModel.toStudyThemeIdea(source, message.mode, appLanguage),
                                         summaryPreview = source.snippet
                                     )
                                 ) to 0
@@ -1127,6 +1236,7 @@ private fun AssistantMessageCard(
                             VerifiedJwSourceCard(
                                 source = source,
                                 index = idx,
+                                appLanguage = appLanguage,
                                 isSavedInThemes = JwOrgAgentViewModel.isThemeSavedInLibrary(
                                     idea = matchedIdea,
                                     savedThemes = savedCustomThemes
@@ -1163,6 +1273,7 @@ private fun AssistantMessageCard(
 private fun ProposedAgentThemeCard(
     proposed: JwAgentProposedTheme,
     index: Int,
+    appLanguage: AppLanguage,
     isSavedInThemes: Boolean,
     onAddToExistingThemes: () -> Unit,
     onPlanAtChosenDate: () -> Unit
@@ -1197,7 +1308,7 @@ private fun ProposedAgentThemeCard(
                     color = MaterialTheme.colorScheme.tertiaryContainer
                 ) {
                     Text(
-                        text = "≥ ${JwOrgAgentViewModel.formatDurationLabelFr(proposed.idea.estimatedDurationMinutes)}",
+                        text = "≥ ${JwOrgAgentViewModel.formatDurationLabel(proposed.idea.estimatedDurationMinutes, appLanguage)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -1209,7 +1320,11 @@ private fun ProposedAgentThemeCard(
 
             if (proposed.idea.references.isNotBlank()) {
                 Text(
-                    text = "Références : ${proposed.idea.references}",
+                    text = L(
+                        "Références : ${proposed.idea.references}",
+                        "References: ${proposed.idea.references}",
+                        "Referencias: ${proposed.idea.references}"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -1235,7 +1350,11 @@ private fun ProposedAgentThemeCard(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Ajouté aux thèmes d'étude",
+                            text = L(
+                                "Ajouté aux thèmes d'étude",
+                                "Added to study themes",
+                                "Añadido a los temas de estudio"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -1265,7 +1384,11 @@ private fun ProposedAgentThemeCard(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = if (isSavedInThemes) "Modifier dans Thèmes" else "+ Thèmes d'étude",
+                        text = if (isSavedInThemes) {
+                            L("Modifier dans Thèmes", "Edit in Themes", "Editar en Temas")
+                        } else {
+                            L("+ Thèmes d'étude", "+ Study Themes", "+ Temas de estudio")
+                        },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1287,7 +1410,7 @@ private fun ProposedAgentThemeCard(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "Planning · Date",
+                        text = L("Planning · Date", "Schedule · Date", "Programa · Fecha"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -1302,6 +1425,7 @@ private fun ProposedAgentThemeCard(
 private fun VerifiedJwSourceCard(
     source: JwOrgVerifiedSource,
     index: Int,
+    appLanguage: AppLanguage,
     isSavedInThemes: Boolean = false,
     onOpenUrl: () -> Unit,
     onAddToThemes: () -> Unit = {},
@@ -1340,7 +1464,7 @@ private fun VerifiedJwSourceCard(
                         modifier = Modifier.testTag("jw_agent_source_duration_$index")
                     ) {
                         Text(
-                            text = "≥ ${JwOrgAgentViewModel.formatDurationLabelFr(safeDurationMinutes)}",
+                            text = "≥ ${JwOrgAgentViewModel.formatDurationLabel(safeDurationMinutes, appLanguage)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -1353,10 +1477,10 @@ private fun VerifiedJwSourceCard(
                         color = if (source.isLiveVerified) ForestGreenContainer else MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         val originBadge = when {
-                            source.isLiveVerified && isWol -> "En ligne · wol.jw.org"
-                            source.isLiveVerified -> "En ligne · jw.org"
-                            isWol -> "Cache wol.jw.org"
-                            else -> "Cache jw.org"
+                            source.isLiveVerified && isWol -> L("En ligne · wol.jw.org", "Online · wol.jw.org", "En línea · wol.jw.org")
+                            source.isLiveVerified -> L("En ligne · jw.org", "Online · jw.org", "En línea · jw.org")
+                            isWol -> L("Cache wol.jw.org", "wol.jw.org cache", "Caché wol.jw.org")
+                            else -> L("Cache jw.org", "jw.org cache", "Caché jw.org")
                         }
                         Text(
                             text = originBadge,
@@ -1382,7 +1506,11 @@ private fun VerifiedJwSourceCard(
             if (source.citedVerses.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Versets : ${source.citedVerses.joinToString(", ")}",
+                    text = L(
+                        "Versets : ${source.citedVerses.joinToString(", ")}",
+                        "Scriptures: ${source.citedVerses.joinToString(", ")}",
+                        "Textos: ${source.citedVerses.joinToString(", ")}"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1402,14 +1530,25 @@ private fun VerifiedJwSourceCard(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(13.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (isWol) "Ouvrir wol.jw.org" else "Ouvrir jw.org", fontSize = 11.sp)
+                    Text(
+                        if (isWol) {
+                            L("Ouvrir wol.jw.org", "Open wol.jw.org", "Abrir wol.jw.org")
+                        } else {
+                            L("Ouvrir jw.org", "Open jw.org", "Abrir jw.org")
+                        },
+                        fontSize = 11.sp
+                    )
                 }
 
                 AssistChip(
                     onClick = onAddToThemes,
                     label = {
                         Text(
-                            if (isSavedInThemes) "Ajouté ✓" else "+ Thèmes",
+                            if (isSavedInThemes) {
+                                L("Ajouté ✓", "Added ✓", "Añadido ✓")
+                            } else {
+                                L("+ Thèmes", "+ Themes", "+ Temas")
+                            },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1436,12 +1575,21 @@ private fun VerifiedJwSourceCard(
                 ) {
                     Icon(Icons.Default.FamilyRestroom, contentDescription = null, modifier = Modifier.size(13.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Planifier · Famille", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        L("Planifier · Famille", "Schedule · Family", "Programar · Familia"),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
                 AssistChip(
                     onClick = onApplyToPersonal,
-                    label = { Text("Planifier · Perso", fontSize = 11.sp) },
+                    label = {
+                        Text(
+                            L("Planifier · Perso", "Schedule · Personal", "Programar · Personal"),
+                            fontSize = 11.sp
+                        )
+                    },
                     leadingIcon = {
                         Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(13.dp))
                     },
@@ -1466,6 +1614,7 @@ fun JwAgentInsertPlanningDialog(
     onConfirmExistingSession: (targetProfile: String, session: StudySessionEntity, idea: StudyThemeIdea) -> Unit,
     onConfirmNewDate: (targetProfile: String, year: Int, monthZeroIndexed: Int, dayOfMonth: Int, idea: StudyThemeIdea) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     var selectedThemeIdx by remember(themes, initialSelectedIndex) {
         mutableIntStateOf(initialSelectedIndex.coerceIn(0, (themes.size - 1).coerceAtLeast(0)))
     }
@@ -1535,7 +1684,7 @@ fun JwAgentInsertPlanningDialog(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Insérer dans le planning",
+                    text = L("Insérer dans le planning", "Schedule in Study Plan", "Insertar en la planificación"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -1551,7 +1700,7 @@ fun JwAgentInsertPlanningDialog(
             ) {
                 if (themes.size > 1) {
                     Text(
-                        text = "Thème trouvé à insérer :",
+                        text = L("Thème trouvé à insérer :", "Found topic to schedule:", "Tema encontrado para insertar:"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1579,7 +1728,15 @@ fun JwAgentInsertPlanningDialog(
                 OutlinedTextField(
                     value = editableTitle,
                     onValueChange = { editableTitle = it },
-                    label = { Text("Titre du thème dans le planning") },
+                    label = {
+                        Text(
+                            L(
+                                "Titre du thème dans le planning",
+                                "Topic title in schedule",
+                                "Título del tema en la planificación"
+                            )
+                        )
+                    },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1592,14 +1749,26 @@ fun JwAgentInsertPlanningDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        val durationText = JwOrgAgentViewModel.formatDurationLabel(
+                            currentProposed.idea.estimatedDurationMinutes,
+                            appLanguage
+                        )
                         Text(
-                            text = "Durée minimale d'étude : ${JwOrgAgentViewModel.formatDurationLabelFr(currentProposed.idea.estimatedDurationMinutes)}",
+                            text = L(
+                                "Durée minimale d'étude : $durationText",
+                                "Minimum study duration: $durationText",
+                                "Duración mínima de estudio: $durationText"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Versets : ${currentProposed.idea.references}",
+                            text = L(
+                                "Versets : ${currentProposed.idea.references}",
+                                "Scriptures: ${currentProposed.idea.references}",
+                                "Textos bíblicos: ${currentProposed.idea.references}"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1616,7 +1785,7 @@ fun JwAgentInsertPlanningDialog(
                 }
 
                 Text(
-                    text = "Programme cible :",
+                    text = L("Programme cible :", "Target program:", "Programa de destino:"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -1628,7 +1797,12 @@ fun JwAgentInsertPlanningDialog(
                         leadingIcon = {
                             Icon(Icons.Default.FamilyRestroom, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
-                        label = { Text("Culte familial", fontSize = 12.sp) },
+                        label = {
+                            Text(
+                                L("Culte familial", "Family Worship", "Adoración en familia"),
+                                fontSize = 12.sp
+                            )
+                        },
                         modifier = Modifier.testTag("plan_target_family")
                     )
                     FilterChip(
@@ -1638,13 +1812,18 @@ fun JwAgentInsertPlanningDialog(
                         leadingIcon = {
                             Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
-                        label = { Text("Étude individuelle", fontSize = 12.sp) },
+                        label = {
+                            Text(
+                                L("Étude individuelle", "Personal Study", "Estudio personal"),
+                                fontSize = 12.sp
+                            )
+                        },
                         modifier = Modifier.testTag("plan_target_personal")
                     )
                 }
 
                 Text(
-                    text = "Emplacement dans le planning :",
+                    text = L("Emplacement dans le planning :", "Schedule slot:", "Ubicación en la planificación:"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -1652,13 +1831,23 @@ fun JwAgentInsertPlanningDialog(
                     FilterChip(
                         selected = !useCustomDate,
                         onClick = { useCustomDate = false },
-                        label = { Text("Séance du programme", fontSize = 12.sp) },
+                        label = {
+                            Text(
+                                L("Séance du programme", "Program session", "Sesión del programa"),
+                                fontSize = 12.sp
+                            )
+                        },
                         modifier = Modifier.testTag("plan_mode_existing")
                     )
                     FilterChip(
                         selected = useCustomDate,
                         onClick = { useCustomDate = true },
-                        label = { Text("Choisir une date", fontSize = 12.sp) },
+                        label = {
+                            Text(
+                                L("Choisir une date", "Pick a date", "Elegir una fecha"),
+                                fontSize = 12.sp
+                            )
+                        },
                         modifier = Modifier.testTag("plan_mode_date")
                     )
                 }
@@ -1666,7 +1855,11 @@ fun JwAgentInsertPlanningDialog(
                 if (!useCustomDate) {
                     if (targetSessions.isEmpty()) {
                         Text(
-                            text = "Aucune séance disponible — utilisez « Choisir une date ».",
+                            text = L(
+                                "Aucune séance disponible — utilisez « Choisir une date ».",
+                                "No session available — use \"Pick a date\".",
+                                "No hay sesiones disponibles — usa «Elegir una fecha»."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1680,6 +1873,14 @@ fun JwAgentInsertPlanningDialog(
                         ) {
                             targetSessions.forEachIndexed { idx, session ->
                                 val isSelected = session.id == selectedSessionId
+                                val localizedDateShort = AppDateLocalization.formatShortDateFromIso(
+                                    session.mondayDateIso,
+                                    session.mondayDateShortFr,
+                                    appLanguage
+                                )
+                                val localizedMonthName = AppDateLocalization.monthName(session.month, appLanguage)
+                                val weekLabel = L("S${session.week}", "W${session.week}", "Sem ${session.week}")
+                                val localizedCurrentTheme = StudyContentLocalization.translateTheme(session.theme, appLanguage)
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = if (isSelected) {
@@ -1708,7 +1909,7 @@ fun JwAgentInsertPlanningDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Text(
-                                                    text = "${session.mondayDateShortFr} · ${session.monthName} (S${session.week})",
+                                                    text = "$localizedDateShort · $localizedMonthName ($weekLabel)",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onSurface
@@ -1719,7 +1920,7 @@ fun JwAgentInsertPlanningDialog(
                                                         color = MaterialTheme.colorScheme.primary
                                                     ) {
                                                         Text(
-                                                            text = "Prochaine",
+                                                            text = L("Prochaine", "Next", "Siguiente"),
                                                             fontSize = 9.5.sp,
                                                             color = MaterialTheme.colorScheme.onPrimary,
                                                             fontWeight = FontWeight.Bold,
@@ -1729,7 +1930,11 @@ fun JwAgentInsertPlanningDialog(
                                                 }
                                             }
                                             Text(
-                                                text = "Actuel : ${session.theme}",
+                                                text = L(
+                                                    "Actuel : $localizedCurrentTheme",
+                                                    "Current: $localizedCurrentTheme",
+                                                    "Actual: $localizedCurrentTheme"
+                                                ),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontSize = 11.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1740,7 +1945,7 @@ fun JwAgentInsertPlanningDialog(
                                         if (isSelected) {
                                             Icon(
                                                 imageVector = Icons.Default.CheckCircle,
-                                                contentDescription = "Sélectionnée",
+                                                contentDescription = L("Sélectionnée", "Selected", "Seleccionada"),
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -1766,10 +1971,13 @@ fun JwAgentInsertPlanningDialog(
                                 }
                                 pickDay = 1
                             }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Mois précédent")
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = L("Mois précédent", "Previous month", "Mes anterior")
+                                )
                             }
                             Text(
-                                text = FamilyCalendarHelper.formatMonthTitleFr(pickYear, pickMonth),
+                                text = FamilyCalendarHelper.formatMonthTitleFr(pickYear, pickMonth, appLanguage),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1782,7 +1990,10 @@ fun JwAgentInsertPlanningDialog(
                                 }
                                 pickDay = 1
                             }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Mois suivant")
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = L("Mois suivant", "Next month", "Mes siguiente")
+                                )
                             }
                         }
 
@@ -1845,7 +2056,11 @@ fun JwAgentInsertPlanningDialog(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Enregistrer aussi ce thème dans « Thèmes d'étude »",
+                        text = L(
+                            "Enregistrer aussi ce thème dans « Thèmes d'étude »",
+                            "Also save this topic in \"Study Topics\"",
+                            "Guardar también este tema en «Temas de estudio»"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1872,12 +2087,18 @@ fun JwAgentInsertPlanningDialog(
                 enabled = useCustomDate || chosenSession != null,
                 modifier = Modifier.testTag("confirm_insert_planning_button")
             ) {
-                Text(if (useCustomDate) "Planifier à cette date" else "Insérer dans le planning")
+                Text(
+                    if (useCustomDate) {
+                        L("Planifier à cette date", "Schedule on this date", "Programar en esta fecha")
+                    } else {
+                        L("Insérer dans le planning", "Schedule in Plan", "Insertar en la planificación")
+                    }
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Annuler")
+                Text(L("Annuler", "Cancel", "Cancelar"))
             }
         }
     )
@@ -1890,6 +2111,7 @@ fun JwAgentSaveToThemesDialog(
     onDismiss: () -> Unit,
     onConfirmSave: (editedIdea: StudyThemeIdea, category: StudyThemeCategory, targetAudience: String) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     var editableTitle by remember(idea) { mutableStateOf(idea.title) }
     var selectedCategory by remember(idea) {
         mutableStateOf(CustomStudyThemeEntity.inferCategory(idea))
@@ -1898,12 +2120,12 @@ fun JwAgentSaveToThemesDialog(
         mutableStateOf(idea.targetAudience.ifBlank { "all" })
     }
 
-    val audienceOptions = remember {
+    val audienceOptions = remember(appLanguage) {
         listOf(
-            "all" to "Tous",
-            "couple" to "Couple",
-            "couple_with_children" to "Avec enfants",
-            "personal" to "Étude perso"
+            "all" to txt("Tous", "All", "Todos", appLanguage),
+            "couple" to txt("Couple", "Couple", "Matrimonio", appLanguage),
+            "couple_with_children" to txt("Avec enfants", "With children", "Con hijos", appLanguage),
+            "personal" to txt("Étude perso", "Personal study", "Estudio personal", appLanguage)
         )
     }
 
@@ -1921,7 +2143,7 @@ fun JwAgentSaveToThemesDialog(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Ajouter aux thèmes d'étude",
+                    text = L("Ajouter aux thèmes d'étude", "Add to Study Topics", "Añadir a Temas de estudio"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -1938,7 +2160,7 @@ fun JwAgentSaveToThemesDialog(
                 OutlinedTextField(
                     value = editableTitle,
                     onValueChange = { editableTitle = it },
-                    label = { Text("Nom du thème") },
+                    label = { Text(L("Nom du thème", "Topic name", "Nombre del tema")) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1946,7 +2168,11 @@ fun JwAgentSaveToThemesDialog(
                 )
 
                 Text(
-                    text = "Catégorie des thèmes existants :",
+                    text = L(
+                        "Catégorie des thèmes existants :",
+                        "Existing topics category:",
+                        "Categoría de temas existentes:"
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -1960,7 +2186,7 @@ fun JwAgentSaveToThemesDialog(
                             onClick = { selectedCategory = category },
                             label = {
                                 Text(
-                                    text = category.labelFr,
+                                    text = category.localizedLabel(appLanguage),
                                     fontSize = 11.5.sp
                                 )
                             },
@@ -1970,7 +2196,11 @@ fun JwAgentSaveToThemesDialog(
                 }
 
                 Text(
-                    text = "Public cible (suggestions) :",
+                    text = L(
+                        "Public cible (suggestions) :",
+                        "Target audience (suggestions):",
+                        "Público objetivo (sugerencias):"
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -1999,8 +2229,16 @@ fun JwAgentSaveToThemesDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        val guaranteedDuration = JwOrgAgentViewModel.formatDurationLabel(
+                            idea.estimatedDurationMinutes,
+                            appLanguage
+                        )
                         Text(
-                            text = "Durée garantie : ${JwOrgAgentViewModel.formatDurationLabelFr(idea.estimatedDurationMinutes)}",
+                            text = L(
+                                "Durée garantie : $guaranteedDuration",
+                                "Guaranteed duration: $guaranteedDuration",
+                                "Duración garantizada: $guaranteedDuration"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -2030,12 +2268,12 @@ fun JwAgentSaveToThemesDialog(
                 },
                 modifier = Modifier.testTag("confirm_save_theme_button")
             ) {
-                Text("Ajouter aux thèmes")
+                Text(L("Ajouter aux thèmes", "Add to Topics", "Añadir a los temas"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Annuler")
+                Text(L("Annuler", "Cancel", "Cancelar"))
             }
         }
     )

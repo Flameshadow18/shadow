@@ -67,6 +67,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.AppDatabase
+import com.example.i18n.L
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.txt
 import com.example.ui.adaptive.desktopPointerHover
 import com.example.ui.theme.ForestGreenContainer
 import com.example.ui.theme.ForestGreenOnContainer
@@ -140,7 +143,7 @@ fun BackupRestoreDialog(
                     tint = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Sauvegarde & Restauration",
+                    text = L("Sauvegarde & Restauration", "Backup & Restore", "Copia y Restauración"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -166,7 +169,7 @@ fun BackupRestoreDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("close_backup_restore_dialog_button")
             ) {
-                Text("Fermer")
+                Text(L("Fermer", "Close", "Cerrar"))
             }
         }
     )
@@ -181,6 +184,7 @@ fun BackupRestorePanelContent(
     showHeader: Boolean = true
 ) {
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val scope = rememberCoroutineScope()
 
     var customLabel by remember { mutableStateOf("") }
@@ -206,10 +210,25 @@ fun BackupRestorePanelContent(
                 val res = AppBackupManager.exportBackupToUri(context, uri, jsonToWrite)
                 isBusy = false
                 statusBanner = if (res.isSuccess) {
-                    showSafeToast(context, "Sauvegarde exportée (.json)")
-                    true to "Fichier de sauvegarde (.json) enregistré à l'emplacement choisi."
+                    showSafeToast(
+                        context,
+                        txt(
+                            "Sauvegarde exportée (.json)",
+                            "Backup exported (.json)",
+                            "Copia exportada (.json)"
+                        )
+                    )
+                    true to txt(
+                        "Fichier de sauvegarde (.json) enregistré à l'emplacement choisi.",
+                        "Backup file (.json) saved to the chosen location.",
+                        "Archivo de copia (.json) guardado en la ubicación elegida."
+                    )
                 } else {
-                    false to (res.exceptionOrNull()?.message ?: "Échec de l'exportation.")
+                    false to (res.exceptionOrNull()?.message ?: txt(
+                        "Échec de l'exportation.",
+                        "Export failed.",
+                        "Error al exportar."
+                    ))
                 }
             }
         }
@@ -225,12 +244,20 @@ fun BackupRestorePanelContent(
                 isBusy = false
                 val jsonText = readRes.getOrNull()
                 if (jsonText == null) {
-                    statusBanner = false to (readRes.exceptionOrNull()?.message ?: "Impossible de lire ce fichier.")
+                    statusBanner = false to (readRes.exceptionOrNull()?.message ?: txt(
+                        "Impossible de lire ce fichier.",
+                        "Unable to read this file.",
+                        "No se puede leer este archivo."
+                    ))
                     return@launch
                 }
                 val preview = AppBackupManager.parseBackupPreview(jsonText)
                 if (preview == null) {
-                    statusBanner = false to "Fichier invalide : choisissez une sauvegarde Culte & Étude (.json)."
+                    statusBanner = false to txt(
+                        "Fichier invalide : choisissez une sauvegarde Culte & Étude (.json).",
+                        "Invalid file: select a Worship & Study backup (.json).",
+                        "Archivo no válido: elige una copia de Adoración y Estudio (.json)."
+                    )
                     return@launch
                 }
                 pendingRestoreTarget = PendingRestoreTarget.ImportedJson(
@@ -266,12 +293,16 @@ fun BackupRestorePanelContent(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Sauvegarde & Restauration",
+                        text = L("Sauvegarde & Restauration", "Backup & Restore", "Copia y Restauración"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Enregistrez toutes vos lectures, études, notes, thèmes et rapports et rechargez-les à tout moment.",
+                        text = L(
+                            "Enregistrez toutes vos lectures, études, notes, thèmes et rapports et rechargez-les à tout moment.",
+                            "Save all your readings, studies, notes, topics, and reports and reload them anytime.",
+                            "Guarda todas tus lecturas, estudios, notas, temas e informes y cárgalos en cualquier momento."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -279,7 +310,11 @@ fun BackupRestorePanelContent(
             }
         } else {
             Text(
-                text = "Enregistrez l'ensemble de vos données (Plan biblique, Culte familial, Étude individuelle, thèmes ajoutés, notes et rapports de prédication) pour les restaurer au besoin.",
+                text = L(
+                    "Enregistrez l'ensemble de vos données (Plan biblique, Culte familial, Étude individuelle, thèmes ajoutés, notes et rapports de prédication) pour les restaurer au besoin.",
+                    "Save all your data (Bible Plan, Family Worship, Personal Study, added topics, notes, and ministry reports) to restore whenever needed.",
+                    "Guarda todos tus datos (Plan bíblico, Adoración en familia, Estudio personal, temas añadidos, notas e informes) para restaurarlos cuando quieras."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -288,8 +323,16 @@ fun BackupRestorePanelContent(
         OutlinedTextField(
             value = customLabel,
             onValueChange = { customLabel = it },
-            label = { Text("Nom de la sauvegarde (optionnel)") },
-            placeholder = { Text("Ex : Avant changement de plan, Fin d'année…") },
+            label = { Text(L("Nom de la sauvegarde (optionnel)", "Backup name (optional)", "Nombre de la copia (opcional)")) },
+            placeholder = {
+                Text(
+                    L(
+                        "Ex : Avant changement de plan, Fin d'année…",
+                        "E.g. Before plan change, Year end…",
+                        "Ej.: Antes de cambiar plan, Fin de año…"
+                    )
+                )
+            },
             singleLine = true,
             enabled = !isBusy,
             modifier = Modifier
@@ -313,10 +356,18 @@ fun BackupRestorePanelContent(
                         customLabel = ""
                         localBackups = listOf(created) + localBackups.filterNot { it.fileName == created.fileName }
                         refreshTrigger++
-                        statusBanner = true to "Sauvegarde « ${created.preview.label} » créée (${created.preview.stats.shortSummaryFr()})."
-                        showSafeToast(context, "Sauvegarde créée")
+                        statusBanner = true to txt(
+                            "Sauvegarde « ${created.preview.label} » créée (${created.preview.stats.shortSummary()}).",
+                            "Backup “${created.preview.label}” created (${created.preview.stats.shortSummary()}).",
+                            "Copia «${created.preview.label}» creada (${created.preview.stats.shortSummary()})."
+                        )
+                        showSafeToast(context, txt("Sauvegarde créée", "Backup created", "Copia creada"))
                     }.onFailure { err ->
-                        statusBanner = false to (err.message ?: "Erreur lors de la création de la sauvegarde.")
+                        statusBanner = false to (err.message ?: txt(
+                            "Erreur lors de la création de la sauvegarde.",
+                            "Error creating backup.",
+                            "Error al crear la copia de seguridad."
+                        ))
                     }
                     isBusy = false
                 }
@@ -338,7 +389,14 @@ fun BackupRestorePanelContent(
                 Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Créer une sauvegarde maintenant", fontWeight = FontWeight.Bold)
+            Text(
+                L(
+                    "Créer une sauvegarde maintenant",
+                    "Create backup now",
+                    "Crear copia ahora"
+                ),
+                fontWeight = FontWeight.Bold
+            )
         }
 
         Row(
@@ -372,7 +430,7 @@ fun BackupRestorePanelContent(
                 Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = "Exporter (.json)",
+                    text = L("Exporter (.json)", "Export (.json)", "Exportar (.json)"),
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -395,7 +453,7 @@ fun BackupRestorePanelContent(
                 Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                    text = "Charger (.json)",
+                    text = L("Charger (.json)", "Load (.json)", "Cargar (.json)"),
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -458,7 +516,11 @@ fun BackupRestorePanelContent(
                     modifier = Modifier.size(17.dp)
                 )
                 Text(
-                    text = "Sauvegardes enregistrées (${localBackups.size})",
+                    text = L(
+                        "Sauvegardes enregistrées (${localBackups.size})",
+                        "Saved backups (${localBackups.size})",
+                        "Copias guardadas (${localBackups.size})"
+                    ),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -474,7 +536,11 @@ fun BackupRestorePanelContent(
                     .testTag("empty_backups_hint")
             ) {
                 Text(
-                    text = "Aucune sauvegarde locale pour le moment. Appuyez sur « Créer une sauvegarde maintenant » pour conserver un point de restauration.",
+                    text = L(
+                        "Aucune sauvegarde locale pour le moment. Appuyez sur « Créer une sauvegarde maintenant » pour conserver un point de restauration.",
+                        "No local backups yet. Tap “Create backup now” to keep a restore point.",
+                        "Aún no hay copias locales. Toca «Crear copia ahora» para guardar un punto de restauración."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(12.dp)
@@ -514,7 +580,7 @@ fun BackupRestorePanelContent(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${item.preview.formattedDateFr} · ${item.formattedSize()}",
+                                        text = "${item.preview.formattedDate(appLanguage)} · ${item.formattedSize(appLanguage)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -536,7 +602,11 @@ fun BackupRestorePanelContent(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Download,
-                                        contentDescription = "Exporter cette sauvegarde",
+                                        contentDescription = L(
+                                            "Exporter cette sauvegarde",
+                                            "Export this backup",
+                                            "Exportar esta copia"
+                                        ),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -547,7 +617,11 @@ fun BackupRestorePanelContent(
                                             AppBackupManager.deleteLocalBackup(context, item.fileName)
                                             localBackups = localBackups.filterNot { it.fileName == item.fileName }
                                             refreshTrigger++
-                                            statusBanner = true to "Sauvegarde « ${item.preview.label} » supprimée."
+                                            statusBanner = true to txt(
+                                                "Sauvegarde « ${item.preview.label} » supprimée.",
+                                                "Backup “${item.preview.label}” deleted.",
+                                                "Copia «${item.preview.label}» eliminada."
+                                            )
                                         }
                                     },
                                     modifier = Modifier
@@ -557,7 +631,11 @@ fun BackupRestorePanelContent(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.DeleteOutline,
-                                        contentDescription = "Supprimer cette sauvegarde",
+                                        contentDescription = L(
+                                            "Supprimer cette sauvegarde",
+                                            "Delete this backup",
+                                            "Eliminar esta copia"
+                                        ),
                                         tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -565,7 +643,7 @@ fun BackupRestorePanelContent(
                             }
 
                             Text(
-                                text = item.preview.stats.shortSummaryFr(),
+                                text = item.preview.stats.shortSummary(appLanguage),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -585,7 +663,11 @@ fun BackupRestorePanelContent(
                             ) {
                                 Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Charger cette sauvegarde", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    L("Charger cette sauvegarde", "Load this backup", "Cargar esta copia"),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
@@ -613,7 +695,7 @@ fun BackupRestorePanelContent(
             },
             title = {
                 Text(
-                    text = "Charger la sauvegarde ?",
+                    text = L("Charger la sauvegarde ?", "Load backup?", "¿Cargar la copia?"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -635,23 +717,35 @@ fun BackupRestorePanelContent(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Créée le ${preview.formattedDateFr}",
+                                text = L(
+                                    "Créée le ${preview.formattedDate(appLanguage)}",
+                                    "Created ${preview.formattedDate(appLanguage)}",
+                                    "Creada el ${preview.formattedDate(appLanguage)}"
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = preview.stats.shortSummaryFr(),
+                                text = preview.stats.shortSummary(appLanguage),
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Text(
-                                text = "Plan biblique : ${preview.biblePlanDurationLabel} · ${preview.biblePlanOrderLabel}",
+                                text = L(
+                                    "Plan biblique : ${preview.localizedDurationLabel(appLanguage)} · ${preview.localizedOrderLabel(appLanguage)}",
+                                    "Bible plan: ${preview.localizedDurationLabel(appLanguage)} · ${preview.localizedOrderLabel(appLanguage)}",
+                                    "Plan bíblico: ${preview.localizedDurationLabel(appLanguage)} · ${preview.localizedOrderLabel(appLanguage)}"
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                     Text(
-                        text = "Le chargement remplacera les données locales actuelles (lectures, notes, programmes d'étude, thèmes ajoutés et rapports de service) par celles de cette sauvegarde.",
+                        text = L(
+                            "Le chargement remplacera les données locales actuelles (lectures, notes, programmes d'étude, thèmes ajoutés et rapports de service) par celles de cette sauvegarde.",
+                            "Loading will replace current local data (readings, notes, study programs, added topics, and service reports) with the contents of this backup.",
+                            "Al cargarla se reemplazarán los datos locales actuales (lecturas, notas, programas de estudio, temas añadidos e informes) por los de esta copia."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -683,16 +777,31 @@ fun BackupRestorePanelContent(
                             pendingRestoreTarget = null
                             result.onSuccess { restored ->
                                 onBackupRestored(restored)
-                                statusBanner = true to "Sauvegarde « ${restored.preview.label} » chargée avec succès (${restored.preview.stats.shortSummaryFr()})."
-                                showSafeToast(context, "Sauvegarde chargée avec succès")
+                                statusBanner = true to txt(
+                                    "Sauvegarde « ${restored.preview.label} » chargée avec succès (${restored.preview.stats.shortSummary()}).",
+                                    "Backup “${restored.preview.label}” loaded successfully (${restored.preview.stats.shortSummary()}).",
+                                    "Copia «${restored.preview.label}» cargada con éxito (${restored.preview.stats.shortSummary()})."
+                                )
+                                showSafeToast(
+                                    context,
+                                    txt(
+                                        "Sauvegarde chargée avec succès",
+                                        "Backup loaded successfully",
+                                        "Copia cargada con éxito"
+                                    )
+                                )
                             }.onFailure { err ->
-                                statusBanner = false to (err.message ?: "Impossible de charger cette sauvegarde.")
+                                statusBanner = false to (err.message ?: txt(
+                                    "Impossible de charger cette sauvegarde.",
+                                    "Unable to load this backup.",
+                                    "No se pudo cargar esta copia."
+                                ))
                             }
                         }
                     },
                     modifier = Modifier.testTag("confirm_load_backup_button")
                 ) {
-                    Text("Charger la sauvegarde")
+                    Text(L("Charger la sauvegarde", "Load backup", "Cargar copia"))
                 }
             },
             dismissButton = {
@@ -700,7 +809,7 @@ fun BackupRestorePanelContent(
                     enabled = !isBusy,
                     onClick = { pendingRestoreTarget = null }
                 ) {
-                    Text("Annuler")
+                    Text(L("Annuler", "Cancel", "Cancelar"))
                 }
             }
         )

@@ -41,10 +41,14 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.StudyMaterialEntry
 import com.example.data.local.StudyResourceLink
 import com.example.data.local.ThemeMaterialNoteEntity
+import com.example.i18n.AppDateLocalization
+import com.example.i18n.L
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.StudyContentLocalization
+import com.example.i18n.txt
 import com.example.ui.adaptive.desktopPointerHover
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun ThemeMaterialNoteDialog(
@@ -56,13 +60,16 @@ fun ThemeMaterialNoteDialog(
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     var noteText by remember(entry.id, materialIndex, existingNote?.noteContent) {
         mutableStateOf(existingNote?.noteContent.orEmpty())
     }
 
-    val updatedDateText = remember(existingNote?.updatedAt) {
+    val updatedDateText = remember(existingNote?.updatedAt, appLanguage) {
         existingNote?.updatedAt?.takeIf { it > 0L }?.let { millis ->
-            SimpleDateFormat("d MMM yyyy 'à' HH:mm", Locale.FRENCH).format(Date(millis))
+            val datePart = AppDateLocalization.formatDayMonthYearMillis(millis, appLanguage)
+            val timePart = SimpleDateFormat("HH:mm", appLanguage.locale).format(Date(millis))
+            txt("$datePart à $timePart", "$datePart at $timePart", "$datePart a las $timePart", appLanguage)
         }
     }
 
@@ -82,12 +89,12 @@ fun ThemeMaterialNoteDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Réflexion personnelle",
+                    text = L("Réflexion personnelle", "Personal reflection", "Reflexión personal"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = entry.title,
+                    text = entry.localizedTitle(appLanguage),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -110,7 +117,7 @@ fun ThemeMaterialNoteDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = link.label,
+                        text = StudyContentLocalization.translateMaterials(link.label, appLanguage),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
@@ -121,9 +128,15 @@ fun ThemeMaterialNoteDialog(
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
-                    label = { Text("Vos réflexions personnelles") },
+                    label = { Text(L("Vos réflexions personnelles", "Your personal reflections", "Tus reflexiones personales")) },
                     placeholder = {
-                        Text("Notez les idées marquantes, versets liés ou points d'application…")
+                        Text(
+                            L(
+                                "Notez les idées marquantes, versets liés ou points d'application…",
+                                "Write down key thoughts, related scriptures, or application points…",
+                                "Anota las ideas clave, textos bíblicos o puntos de aplicación…"
+                            )
+                        )
                     },
                     minLines = 3,
                     maxLines = 6,
@@ -140,7 +153,11 @@ fun ThemeMaterialNoteDialog(
 
                 if (updatedDateText != null) {
                     Text(
-                        text = "Dernière modification : $updatedDateText",
+                        text = L(
+                            "Dernière modification : $updatedDateText",
+                            "Last modified: $updatedDateText",
+                            "Última modificación: $updatedDateText"
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -156,13 +173,13 @@ fun ThemeMaterialNoteDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = "Supprimer cette réflexion",
+                            contentDescription = L("Supprimer cette réflexion", "Delete this reflection", "Eliminar esta reflexión"),
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Supprimer la note",
+                            text = L("Supprimer la note", "Delete note", "Eliminar nota"),
                             color = MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -180,7 +197,7 @@ fun ThemeMaterialNoteDialog(
                     .testTag("save_theme_material_note_button")
             ) {
                 Text(
-                    text = "Enregistrer",
+                    text = L("Enregistrer", "Save", "Guardar"),
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -193,7 +210,7 @@ fun ThemeMaterialNoteDialog(
                     .desktopPointerHover()
                     .testTag("cancel_theme_material_note_button")
             ) {
-                Text("Annuler")
+                Text(L("Annuler", "Cancel", "Cancelar"))
             }
         }
     )

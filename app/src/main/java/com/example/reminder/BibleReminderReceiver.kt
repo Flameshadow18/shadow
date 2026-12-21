@@ -13,6 +13,8 @@ import com.example.R
 import com.example.data.local.AppDatabase
 import com.example.data.local.BiblePlanEngine
 import com.example.data.local.BiblePlanPreferences
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -81,15 +83,27 @@ class BibleReminderReceiver : BroadcastReceiver() {
         leadMinutes: Int,
         onFinished: () -> Unit = {}
     ) {
+        val lang = LanguagePreferences.getLanguage(context)
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channelName = txt(
+                "Rappels de lecture de la Bible",
+                "Bible Reading Reminders",
+                "Recordatorios de lectura bíblica",
+                lang
+            )
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                CHANNEL_NAME,
+                channelName,
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Notifications 1 h et 30 min avant l'heure choisie pour votre lecture de la Bible"
+                description = txt(
+                    "Notifications 1 h et 30 min avant l'heure choisie pour votre lecture de la Bible",
+                    "Notifications 1 hr and 30 min before your chosen Bible reading time",
+                    "Notificaciones 1 h y 30 min antes de tu hora elegida de lectura bíblica",
+                    lang
+                )
                 enableVibration(true)
             }
             notificationManager.createNotificationChannel(channel)
@@ -98,13 +112,23 @@ class BibleReminderReceiver : BroadcastReceiver() {
         val bibleManager = BibleReminderManager(context)
         val targetHour = bibleManager.getReminderHour()
         val targetMinute = bibleManager.getReminderMinute()
-        val targetTimeFr = BibleReminderManager.formatTimeFr(targetHour, targetMinute)
+        val targetTimeStr = BibleReminderManager.formatTime(targetHour, targetMinute, lang)
 
         val scope = CoroutineScope(Dispatchers.IO)
         scope.launch {
             try {
-                var portionRef = "Votre portion biblique du jour vous attend"
-                var planDesc = "Lecture quotidienne"
+                var portionRef = txt(
+                    "Votre portion biblique du jour vous attend",
+                    "Your daily Bible reading awaits",
+                    "Tu porción bíblica de hoy te espera",
+                    lang
+                )
+                var planDesc = txt(
+                    "Lecture quotidienne",
+                    "Daily reading",
+                    "Lectura diaria",
+                    lang
+                )
 
                 try {
                     val db = AppDatabase.getDatabase(context, scope)
@@ -143,8 +167,8 @@ class BibleReminderReceiver : BroadcastReceiver() {
                         !done
                     }
                     if (nextUnread != null) {
-                        portionRef = "${nextUnread.displayBook} ${nextUnread.displayChapters}"
-                        planDesc = "${planConfig.duration.shortLabelFr} · ${planConfig.order.labelFr}"
+                        portionRef = "${nextUnread.localizedDisplayBook(lang)} ${nextUnread.localizedDisplayChapters(lang)}"
+                        planDesc = "${planConfig.duration.localizedShortLabel(lang)} · ${planConfig.order.localizedLabel(lang)}"
                     }
                 } catch (_: Exception) {
                     // Utiliser le texte par défaut
@@ -152,17 +176,42 @@ class BibleReminderReceiver : BroadcastReceiver() {
 
                 val (title, body, notifId) = when (leadMinutes) {
                     BibleReminderManager.LEAD_1_HOUR -> Triple(
-                        "Lecture biblique dans 1 h ($targetTimeFr)",
-                        "Préparez votre moment de lecture ($planDesc) : $portionRef",
+                        txt(
+                            "Lecture biblique dans 1 h ($targetTimeStr)",
+                            "Bible reading in 1 hr ($targetTimeStr)",
+                            "Lectura bíblica en 1 h ($targetTimeStr)",
+                            lang
+                        ),
+                        txt(
+                            "Préparez votre moment de lecture ($planDesc) : $portionRef",
+                            "Get ready for your reading ($planDesc): $portionRef",
+                            "Prepara tu momento de lectura ($planDesc): $portionRef",
+                            lang
+                        ),
                         NOTIFICATION_ID_1H_BEFORE
                     )
                     BibleReminderManager.LEAD_30_MIN -> Triple(
-                        "Lecture biblique dans 30 min ($targetTimeFr)",
-                        "Votre lecture du jour approche ($planDesc) : $portionRef",
+                        txt(
+                            "Lecture biblique dans 30 min ($targetTimeStr)",
+                            "Bible reading in 30 min ($targetTimeStr)",
+                            "Lectura bíblica en 30 min ($targetTimeStr)",
+                            lang
+                        ),
+                        txt(
+                            "Votre lecture du jour approche ($planDesc) : $portionRef",
+                            "Your daily reading is coming up ($planDesc): $portionRef",
+                            "Tu lectura de hoy se acerca ($planDesc): $portionRef",
+                            lang
+                        ),
                         NOTIFICATION_ID_30M_BEFORE
                     )
                     else -> Triple(
-                        "Lecture biblique du jour ($targetTimeFr)",
+                        txt(
+                            "Lecture biblique du jour ($targetTimeStr)",
+                            "Daily Bible reading ($targetTimeStr)",
+                            "Lectura bíblica de hoy ($targetTimeStr)",
+                            lang
+                        ),
                         "$planDesc : $portionRef",
                         NOTIFICATION_ID_AT_TIME
                     )

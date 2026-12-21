@@ -1,8 +1,7 @@
 package com.example.ui.bible
 
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
+import com.example.ui.common.InAppLinkBrowserDialog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -102,6 +101,11 @@ import com.example.data.local.BibleCalendarNoteEntity
 import com.example.data.local.BiblePlanDuration
 import com.example.data.local.BiblePlanOrder
 import com.example.data.remote.JwOrgContentService
+import com.example.i18n.AppLanguage
+import com.example.i18n.BibleLocalization
+import com.example.i18n.L
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.txt
 import com.example.reminder.BibleReminderManager
 import com.example.ui.adaptive.LocalAdaptiveWindowInfo
 import com.example.ui.adaptive.desktopPointerHover
@@ -117,6 +121,7 @@ fun BibleReadingScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val adaptiveInfo = LocalAdaptiveWindowInfo.current
     val reminderManager = remember { BibleReminderManager(context) }
     var showReminderDialog by remember { mutableStateOf(false) }
@@ -132,30 +137,50 @@ fun BibleReadingScreen(
         showCalendarView = false
     }
 
+    val defaultReminderText = L(
+        "Définir l'heure de lecture quotidienne (rappel exact, 1h & 30min)",
+        "Set daily reading time (exact, 1hr & 30min alerts)",
+        "Definir hora de lectura diaria (aviso exacto, 1 h y 30 min)"
+    )
+
     val reminderSummaryText by produceState(
-        initialValue = "Définir l'heure de lecture quotidienne (rappel exact, 1h & 30min)",
-        showReminderDialog
+        initialValue = defaultReminderText,
+        showReminderDialog,
+        appLanguage
     ) {
         value = withContext(Dispatchers.IO) {
             if (reminderManager.isReminderEnabled()) {
                 val h = reminderManager.getReminderHour()
                 val m = reminderManager.getReminderMinute()
-                val t = BibleReminderManager.formatTimeFr(h, m)
+                val t = BibleReminderManager.formatTime(h, m, appLanguage)
                 val tags = buildList {
-                    if (reminderManager.isRemindAtExactTimeEnabled()) add("à l'heure")
-                    if (reminderManager.isRemind1HourBeforeEnabled()) add("1h avant")
-                    if (reminderManager.isRemind30MinBeforeEnabled()) add("30min avant")
+                    if (reminderManager.isRemindAtExactTimeEnabled()) {
+                        add(txt("à l'heure", "on time", "a la hora", appLanguage))
+                    }
+                    if (reminderManager.isRemind1HourBeforeEnabled()) {
+                        add(txt("1h avant", "1hr before", "1 h antes", appLanguage))
+                    }
+                    if (reminderManager.isRemind30MinBeforeEnabled()) {
+                        add(txt("30min avant", "30min before", "30 min antes", appLanguage))
+                    }
                 }.joinToString(" · ")
                 if (tags.isNotEmpty()) {
-                    "Lecture à $t ($tags)"
+                    txt("Lecture à $t ($tags)", "Reading at $t ($tags)", "Lectura a las $t ($tags)", appLanguage)
                 } else {
-                    "Lecture prévue à $t"
+                    txt("Lecture prévue à $t", "Reading scheduled at $t", "Lectura prevista a las $t", appLanguage)
                 }
             } else {
-                "Définir l'heure de lecture quotidienne (rappel exact, 1h & 30min)"
+                txt(
+                    "Définir l'heure de lecture quotidienne (rappel exact, 1h & 30min)",
+                    "Set daily reading time (exact, 1hr & 30min alerts)",
+                    "Definir hora de lectura diaria (aviso exacto, 1 h y 30 min)",
+                    appLanguage
+                )
             }
         }
     }
+
+    var inAppBrowserTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     Column(
         modifier = modifier
@@ -224,7 +249,7 @@ fun BibleReadingScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Plan de Lecture",
+                                text = L("Plan de Lecture", "Reading Plan", "Plan de Lectura"),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -233,7 +258,7 @@ fun BibleReadingScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
-                                text = "${uiState.planConfig.duration.shortLabelFr} · ${uiState.planConfig.order.labelFr} · ${uiState.completedCount}/${uiState.totalCount}",
+                                text = "${uiState.planConfig.duration.localizedShortLabel(appLanguage)} · ${uiState.planConfig.order.localizedLabel(appLanguage)} · ${uiState.completedCount}/${uiState.totalCount}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -263,18 +288,22 @@ fun BibleReadingScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
-                            contentDescription = if (showBibleControls) "Masquer les paramètres" else "Afficher les paramètres",
+                            contentDescription = if (showBibleControls) {
+                                L("Masquer les paramètres", "Hide settings", "Ocultar ajustes")
+                            } else {
+                                L("Afficher les paramètres", "Show settings", "Mostrar ajustes")
+                            },
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (showBibleControls) {
-                                "Masquer"
+                                L("Masquer", "Hide", "Ocultar")
                             } else if (activeBibleBadgeCount > 0) {
-                                "Options ($activeBibleBadgeCount)"
+                                L("Options ($activeBibleBadgeCount)", "Options ($activeBibleBadgeCount)", "Opciones ($activeBibleBadgeCount)")
                             } else {
-                                "Options"
+                                L("Options", "Options", "Opciones")
                             },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -340,13 +369,21 @@ fun BibleReadingScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Storage,
-                                        contentDescription = "Plan enregistré localement dans Room",
+                                        contentDescription = L(
+                                            "Plan enregistré localement dans Room",
+                                            "Plan saved locally in Room",
+                                            "Plan guardado localmente en Room"
+                                        ),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "${uiState.totalCount} portions · Fin estimée : ${uiState.evolutionStats.estimatedEndDateStr}",
+                                        text = L(
+                                            "${uiState.totalCount} portions · Fin estimée : ${uiState.evolutionStats.estimatedEndDateStr}",
+                                            "${uiState.totalCount} portions · Est. end: ${uiState.evolutionStats.estimatedEndDateStr}",
+                                            "${uiState.totalCount} porciones · Fin est.: ${uiState.evolutionStats.estimatedEndDateStr}"
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary,
@@ -364,7 +401,11 @@ fun BibleReadingScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.PictureAsPdf,
-                                    contentDescription = "Exporter mes notes en PDF ou Texte",
+                                    contentDescription = L(
+                                        "Exporter mes notes en PDF ou Texte",
+                                        "Export my notes to PDF or Text",
+                                        "Exportar mis notas en PDF o Texto"
+                                    ),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -375,7 +416,11 @@ fun BibleReadingScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Notifications,
-                                    contentDescription = "Configurer les rappels quotidiens",
+                                    contentDescription = L(
+                                        "Configurer les rappels quotidiens",
+                                        "Configure daily reminders",
+                                        "Configurar recordatorios diarios"
+                                    ),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -432,7 +477,7 @@ fun BibleReadingScreen(
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Heure",
+                                    text = L("Heure", "Time", "Hora"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -449,7 +494,7 @@ fun BibleReadingScreen(
                             FilterChip(
                                 selected = !showCalendarView,
                                 onClick = { showCalendarView = false },
-                                label = { Text("Liste", fontWeight = FontWeight.SemiBold) },
+                                label = { Text(L("Liste", "List", "Lista"), fontWeight = FontWeight.SemiBold) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.MenuBook,
@@ -466,7 +511,7 @@ fun BibleReadingScreen(
                             FilterChip(
                                 selected = showCalendarView,
                                 onClick = { showCalendarView = true },
-                                label = { Text("Calendrier", fontWeight = FontWeight.SemiBold) },
+                                label = { Text(L("Calendrier", "Calendar", "Calendario"), fontWeight = FontWeight.SemiBold) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.CalendarMonth,
@@ -488,11 +533,24 @@ fun BibleReadingScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("bible_search_input"),
-                                placeholder = { Text("Rechercher un livre, chapitre (ex : Genèse 12) ou note…", style = MaterialTheme.typography.bodyMedium) },
+                                placeholder = {
+                                    Text(
+                                        L(
+                                            "Rechercher un livre, chapitre (ex : Genèse 12) ou note…",
+                                            "Search a book, chapter (e.g. Genesis 12) or note…",
+                                            "Buscar un libro, capítulo (ej.: Génesis 12) o nota…"
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.Search,
-                                        contentDescription = "Rechercher dans le plan de lecture",
+                                        contentDescription = L(
+                                            "Rechercher dans le plan de lecture",
+                                            "Search in reading plan",
+                                            "Buscar en el plan de lectura"
+                                        ),
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 },
@@ -501,7 +559,11 @@ fun BibleReadingScreen(
                                         IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
                                             Icon(
                                                 imageVector = Icons.Default.Clear,
-                                                contentDescription = "Effacer la recherche",
+                                                contentDescription = L(
+                                                    "Effacer la recherche",
+                                                    "Clear search",
+                                                    "Borrar búsqueda"
+                                                ),
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
@@ -519,7 +581,7 @@ fun BibleReadingScreen(
                                 FilterChip(
                                     selected = uiState.showOnlyPending,
                                     onClick = { viewModel.toggleShowOnlyPending() },
-                                    label = { Text("À lire", fontSize = 12.sp) },
+                                    label = { Text(L("À lire", "To read", "Por leer"), fontSize = 12.sp) },
                                     leadingIcon = {
                                         if (uiState.showOnlyPending) {
                                             Icon(
@@ -537,7 +599,11 @@ fun BibleReadingScreen(
                                     onClick = { viewModel.toggleShowOnlyNotes() },
                                     label = {
                                         Text(
-                                            if (uiState.notesCount > 0) "Notes (${uiState.notesCount})" else "Notes",
+                                            if (uiState.notesCount > 0) {
+                                                L("Notes (${uiState.notesCount})", "Notes (${uiState.notesCount})", "Notas (${uiState.notesCount})")
+                                            } else {
+                                                L("Notes", "Notes", "Notas")
+                                            },
                                             fontSize = 12.sp
                                         )
                                     },
@@ -554,24 +620,28 @@ fun BibleReadingScreen(
                                 Spacer(modifier = Modifier.weight(1f))
 
                                 Text(
-                                    text = "${uiState.items.size} affichés",
+                                    text = L(
+                                        "${uiState.items.size} affichés",
+                                        "${uiState.items.size} shown",
+                                        "${uiState.items.size} mostrados"
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
                             val sections = listOf(
-                                null to "Toutes",
-                                1 to "Écrits de Moïse",
-                                2 to "Terre promise",
-                                3 to "Rois d'Israël",
-                                4 to "Retour d'exil",
-                                5 to "Chants & Sagesse",
-                                6 to "Prophètes",
-                                7 to "Vie de Jésus",
-                                8 to "Assemblée chrétienne",
-                                9 to "Lettres de Paul",
-                                10 to "Autres apôtres"
+                                null to L("Toutes", "All", "Todas"),
+                                1 to L("Écrits de Moïse", "Writings of Moses", "Escritos de Moisés"),
+                                2 to L("Terre promise", "Promised Land", "Tierra Prometida"),
+                                3 to L("Rois d'Israël", "Israel's Kings", "Reyes de Israel"),
+                                4 to L("Retour d'exil", "Return From Exile", "Regreso del exilio"),
+                                5 to L("Chants & Sagesse", "Songs & Wisdom", "Cánticos y Sabiduría"),
+                                6 to L("Prophètes", "Prophets", "Profetas"),
+                                7 to L("Vie de Jésus", "Jesus' Life", "Vida de Jesús"),
+                                8 to L("Assemblée chrétienne", "Christian Congregation", "Congregación cristiana"),
+                                9 to L("Lettres de Paul", "Paul's Letters", "Cartas de Pablo"),
+                                10 to L("Autres apôtres", "Other Apostles", "Otros apóstoles")
                             )
 
                             Row(
@@ -626,11 +696,8 @@ fun BibleReadingScreen(
                 },
                 onOpenJwOrg = { item ->
                     val query = "${item.displayBook} ${item.displayChapters}"
-                    val url = JwOrgContentService.buildSearchUrl(query)
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    try {
-                        context.startActivity(intent)
-                    } catch (_: Exception) {}
+                    val url = JwOrgContentService.buildSearchUrl(query, appLanguage)
+                    inAppBrowserTarget = url to query
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -654,13 +721,17 @@ fun BibleReadingScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Aucune lecture trouvée",
+                        text = L("Aucune lecture trouvée", "No readings found", "No se encontraron lecturas"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Modifiez vos filtres ou votre recherche pour afficher d'autres chapitres.",
+                        text = L(
+                            "Modifiez vos filtres ou votre recherche pour afficher d'autres chapitres.",
+                            "Adjust your filters or search to display other chapters.",
+                            "Modifica tus filtros o tu búsqueda para mostrar otros capítulos."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -712,11 +783,8 @@ fun BibleReadingScreen(
                         },
                         onOpenJwOrg = {
                             val query = "${item.displayBook} ${item.displayChapters}"
-                            val url = JwOrgContentService.buildSearchUrl(query)
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                            try {
-                                context.startActivity(intent)
-                            } catch (_: Exception) {}
+                            val url = JwOrgContentService.buildSearchUrl(query, appLanguage)
+                            inAppBrowserTarget = url to query
                         }
                     )
                 }
@@ -765,11 +833,8 @@ fun BibleReadingScreen(
                         },
                         onOpenJwOrg = {
                             val query = "${item.displayBook} ${item.displayChapters}"
-                            val url = JwOrgContentService.buildSearchUrl(query)
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                            try {
-                                context.startActivity(intent)
-                            } catch (_: Exception) {}
+                            val url = JwOrgContentService.buildSearchUrl(query, appLanguage)
+                            inAppBrowserTarget = url to query
                         }
                     )
                 }
@@ -815,6 +880,14 @@ fun BibleReadingScreen(
                 }
             )
         }
+
+        inAppBrowserTarget?.let { (url, title) ->
+            InAppLinkBrowserDialog(
+                url = url,
+                title = title,
+                onDismiss = { inAppBrowserTarget = null }
+            )
+        }
     }
 }
 
@@ -830,13 +903,14 @@ fun DailyReadingCard(
     calendarNotesByKey: Map<String, BibleCalendarNoteEntity> = emptyMap(),
     onToggleChapterCompleted: ((String) -> Unit)? = null
 ) {
+    val appLanguage = LocalAppLanguage.current
     val isCompleted = item.isCompletedForPlan
-    val chapters = remember(item.displayBook, item.displayChapters) {
-        BibleCalendarHelper.extractChapters(item.displayBook, item.displayChapters)
+    val chapters = remember(item.canonicalBook, item.canonicalChapters, appLanguage) {
+        BibleCalendarHelper.extractChapters(item.canonicalBook, item.canonicalChapters, appLanguage)
     }
     val chapterNotesForCard = remember(chapters, calendarNotesByKey) {
         chapters.mapNotNull { ch ->
-            calendarNotesByKey[BibleCalendarNoteEntity.chapterKey(ch.fullLabel)]
+            calendarNotesByKey[BibleCalendarNoteEntity.chapterKey(ch.storageFullLabel)]
         }
     }
     val hasNotes = !item.entity.notes.isNullOrBlank() || chapterNotesForCard.isNotEmpty()
@@ -876,14 +950,14 @@ fun DailyReadingCard(
                     if (isCompleted) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Complété",
+                            contentDescription = L("Complété", "Completed", "Completado"),
                             tint = MaterialTheme.colorScheme.tertiary,
                             modifier = Modifier.size(26.dp)
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Outlined.Circle,
-                            contentDescription = "Marquer comme lu",
+                            contentDescription = L("Marquer comme lu", "Mark as read", "Marcar como leído"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(26.dp)
                         )
@@ -895,9 +969,17 @@ fun DailyReadingCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val posText = if (item.totalPartsForEntity > 1) {
-                            "Lecture #${item.planPosition} (${item.partIndex}/${item.totalPartsForEntity})"
+                            L(
+                                "Lecture #${item.planPosition} (${item.partIndex}/${item.totalPartsForEntity})",
+                                "Reading #${item.planPosition} (${item.partIndex}/${item.totalPartsForEntity})",
+                                "Lectura #${item.planPosition} (${item.partIndex}/${item.totalPartsForEntity})"
+                            )
                         } else {
-                            "Lecture #${item.planPosition}"
+                            L(
+                                "Lecture #${item.planPosition}",
+                                "Reading #${item.planPosition}",
+                                "Lectura #${item.planPosition}"
+                            )
                         }
                         Text(
                             text = posText,
@@ -931,7 +1013,7 @@ fun DailyReadingCard(
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = "Aujourd'hui",
+                                    text = L("Aujourd'hui", "Today", "Hoy"),
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -945,7 +1027,7 @@ fun DailyReadingCard(
                                 color = MaterialTheme.colorScheme.errorContainer
                             ) {
                                 Text(
-                                    text = "Manqué",
+                                    text = L("Manqué", "Missed", "Pendiente"),
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -1005,7 +1087,11 @@ fun DailyReadingCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.EditNote,
-                        contentDescription = "Ajouter ou modifier des notes",
+                        contentDescription = L(
+                            "Ajouter ou modifier des notes",
+                            "Add or edit notes",
+                            "Añadir o editar notas"
+                        ),
                         tint = if (hasNotes) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1019,7 +1105,7 @@ fun DailyReadingCard(
                 ) {
                     Icon(
                         imageVector = Icons.Default.OpenInBrowser,
-                        contentDescription = "Lire sur jw.org",
+                        contentDescription = L("Lire sur jw.org", "Read on jw.org", "Leer en jw.org"),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -1104,8 +1190,11 @@ fun DailyReadingCard(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         chapterNotesForCard.take(2).forEach { note ->
+                            val displayChLabel = chapters.firstOrNull {
+                                it.storageFullLabel == note.chapterLabel
+                            }?.fullLabel ?: note.chapterLabel
                             Text(
-                                text = "• ${note.chapterLabel} : ${note.content}",
+                                text = "• $displayChLabel : ${note.content}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -1131,7 +1220,7 @@ fun ReadingNoteDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Notes & Réflexions",
+                text = L("Notes & Réflexions", "Notes & Reflections", "Notas y Reflexiones"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -1145,7 +1234,11 @@ fun ReadingNoteDialog(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = "Vos notes sont sauvegardées localement dans la base Room et exportables en PDF/Texte :",
+                    text = L(
+                        "Vos notes sont sauvegardées localement dans la base Room et exportables en PDF/Texte :",
+                        "Your notes are saved locally in the Room database and can be exported to PDF/Text:",
+                        "Tus notas se guardan localmente en la base Room y se pueden exportar a PDF/Texto:"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 6.dp)
@@ -1160,7 +1253,11 @@ fun ReadingNoteDialog(
                         .testTag("reading_note_input"),
                     placeholder = {
                         Text(
-                            "Ex : Ce passage m'enseigne la patience envers autrui...",
+                            L(
+                                "Ex : Ce passage m'enseigne la patience envers autrui...",
+                                "E.g.: This passage teaches me patience toward others...",
+                                "Ej.: Este pasaje me enseña a tener paciencia con los demás..."
+                            ),
                             style = MaterialTheme.typography.bodySmall
                         )
                     },
@@ -1172,7 +1269,11 @@ fun ReadingNoteDialog(
                         onClick = { notesText = "" },
                         modifier = Modifier.align(Alignment.End)
                     ) {
-                        Text("Effacer la note", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        Text(
+                            L("Effacer la note", "Clear note", "Borrar nota"),
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }
@@ -1182,12 +1283,12 @@ fun ReadingNoteDialog(
                 onClick = { onSaveNotes(notesText.trim()) },
                 modifier = Modifier.testTag("save_reading_note_button")
             ) {
-                Text("Enregistrer")
+                Text(L("Enregistrer", "Save", "Guardar"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("Fermer")
+                Text(L("Fermer", "Close", "Cerrar"))
             }
         }
     )
@@ -1203,6 +1304,7 @@ private fun BiblePlanInlineConfigCard(
     onSelectOrder: (BiblePlanOrder) -> Unit,
     onOpenAdvancedDialog: () -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val orderedMethods = remember {
         listOf(
             BiblePlanOrder.CHRONOLOGICAL,
@@ -1238,7 +1340,11 @@ private fun BiblePlanInlineConfigCard(
                         .clickable { onToggleExpanded() }
                 ) {
                     Text(
-                        text = "Configuration du plan · ${currentDuration.labelFr} · ${currentOrder.labelFr}",
+                        text = L(
+                            "Configuration du plan · ${currentDuration.localizedLabel(appLanguage)} · ${currentOrder.localizedLabel(appLanguage)}",
+                            "Plan settings · ${currentDuration.localizedLabel(appLanguage)} · ${currentOrder.localizedLabel(appLanguage)}",
+                            "Configuración del plan · ${currentDuration.localizedLabel(appLanguage)} · ${currentOrder.localizedLabel(appLanguage)}"
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1246,7 +1352,7 @@ private fun BiblePlanInlineConfigCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = currentDuration.paceHintFr,
+                        text = currentDuration.localizedPaceHint(appLanguage),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1265,7 +1371,7 @@ private fun BiblePlanInlineConfigCard(
                     ) {
                         Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Options", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(L("Options", "Options", "Opciones"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
 
                     IconButton(
@@ -1274,7 +1380,19 @@ private fun BiblePlanInlineConfigCard(
                     ) {
                         Icon(
                             imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (expanded) "Masquer la configuration du plan" else "Afficher la configuration du plan",
+                            contentDescription = if (expanded) {
+                                L(
+                                    "Masquer la configuration du plan",
+                                    "Hide plan settings",
+                                    "Ocultar configuración del plan"
+                                )
+                            } else {
+                                L(
+                                    "Afficher la configuration du plan",
+                                    "Show plan settings",
+                                    "Mostrar configuración del plan"
+                                )
+                            },
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -1300,7 +1418,7 @@ private fun BiblePlanInlineConfigCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Durée :",
+                            text = L("Durée :", "Duration:", "Duración:"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1312,7 +1430,7 @@ private fun BiblePlanInlineConfigCard(
                                 onClick = { onSelectDuration(dur) },
                                 label = {
                                     Text(
-                                        text = dur.labelFr,
+                                        text = dur.localizedLabel(appLanguage),
                                         fontSize = 12.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     )
@@ -1346,7 +1464,7 @@ private fun BiblePlanInlineConfigCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Méthode :",
+                            text = L("Méthode :", "Method:", "Método:"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1358,7 +1476,7 @@ private fun BiblePlanInlineConfigCard(
                                 onClick = { onSelectOrder(order) },
                                 label = {
                                     Text(
-                                        text = order.labelFr,
+                                        text = order.localizedLabel(appLanguage),
                                         fontSize = 12.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                     )
@@ -1397,6 +1515,7 @@ fun BiblePlanConfigDialog(
     onDismiss: () -> Unit,
     onApplyPlan: (BiblePlanDuration, BiblePlanOrder, Boolean) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     var selectedDuration by remember(currentDuration) { mutableStateOf(currentDuration) }
     var selectedOrder by remember(currentOrder) { mutableStateOf(currentOrder) }
     var startFromToday by remember { mutableStateOf(false) }
@@ -1425,7 +1544,7 @@ fun BiblePlanConfigDialog(
         },
         title = {
             Text(
-                text = "Configurer le plan biblique",
+                text = L("Configurer le plan biblique", "Configure Bible Plan", "Configurar el plan bíblico"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -1439,13 +1558,17 @@ fun BiblePlanConfigDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Lisez toute la Bible à votre rythme sans perdre vos coches ni vos notes.",
+                    text = L(
+                        "Lisez toute la Bible à votre rythme sans perdre vos coches ni vos notes.",
+                        "Read the entire Bible at your own pace without losing your checkmarks or notes.",
+                        "Lee toda la Biblia a tu ritmo sin perder tus marcas ni tus notas."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Text(
-                    text = "1. Durée totale du plan",
+                    text = L("1. Durée totale du plan", "1. Total plan duration", "1. Duración total del plan"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -1458,7 +1581,7 @@ fun BiblePlanConfigDialog(
                         FilterChip(
                             selected = selectedDuration == dur,
                             onClick = { selectedDuration = dur },
-                            label = { Text(dur.labelFr, fontWeight = FontWeight.SemiBold) },
+                            label = { Text(dur.localizedLabel(appLanguage), fontWeight = FontWeight.SemiBold) },
                             modifier = Modifier.testTag("plan_duration_${dur.code}")
                         )
                     }
@@ -1470,7 +1593,7 @@ fun BiblePlanConfigDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = selectedDuration.paceHintFr,
+                        text = selectedDuration.localizedPaceHint(appLanguage),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Medium,
@@ -1479,7 +1602,7 @@ fun BiblePlanConfigDialog(
                 }
 
                 Text(
-                    text = "2. Méthode de lecture",
+                    text = L("2. Méthode de lecture", "2. Reading method", "2. Método de lectura"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -1507,12 +1630,12 @@ fun BiblePlanConfigDialog(
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
-                                    text = order.labelFr,
+                                    text = order.localizedLabel(appLanguage),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = order.descriptionFr,
+                                    text = order.localizedDescription(appLanguage),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1532,7 +1655,11 @@ fun BiblePlanConfigDialog(
                         onCheckedChange = { startFromToday = it }
                     )
                     Text(
-                        text = "Recalculer le calendrier à partir d'aujourd'hui",
+                        text = L(
+                            "Recalculer le calendrier à partir d'aujourd'hui",
+                            "Recalculate calendar starting today",
+                            "Recalcular el calendario a partir de hoy"
+                        ),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -1543,12 +1670,12 @@ fun BiblePlanConfigDialog(
                 onClick = { onApplyPlan(selectedDuration, selectedOrder, startFromToday) },
                 modifier = Modifier.testTag("apply_bible_plan_button")
             ) {
-                Text("Appliquer ce plan")
+                Text(L("Appliquer ce plan", "Apply this plan", "Aplicar este plan"))
             }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("Annuler")
+                Text(L("Annuler", "Cancel", "Cancelar"))
             }
         }
     )

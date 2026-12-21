@@ -2,8 +2,9 @@ package com.example.data.remote
 
 import android.net.Uri
 import com.example.data.local.JwArticleCacheEntity
-import com.example.data.local.StudyCatalogSection
-import com.example.data.local.StudyMaterialsCatalog
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -23,7 +24,19 @@ enum class JwAgentStudyMode(
 ) {
     BOTH("both", "Culte & Étude", "Les deux"),
     FAMILY_WORSHIP("family", "Culte en famille", "Famille"),
-    PERSONAL_STUDY("personal", "Étude individuelle", "Individuelle")
+    PERSONAL_STUDY("personal", "Étude individuelle", "Individuelle");
+
+    fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        BOTH -> txt("Culte & Étude", "Worship & Study", "Adoración y Estudio", lang)
+        FAMILY_WORSHIP -> txt("Culte en famille", "Family Worship", "Adoración en familia", lang)
+        PERSONAL_STUDY -> txt("Étude individuelle", "Personal Study", "Estudio personal", lang)
+    }
+
+    fun localizedShortLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        BOTH -> txt("Les deux", "Both", "Ambos", lang)
+        FAMILY_WORSHIP -> txt("Famille", "Family", "Familia", lang)
+        PERSONAL_STUDY -> txt("Individuelle", "Personal", "Personal", lang)
+    }
 }
 
 data class JwOrgVerifiedSource(
@@ -68,30 +81,68 @@ class JwOrgAgentSearchService(
         const val WOL_FR_BASE_URL = "https://wol.jw.org"
         const val MIN_STUDY_DURATION_MINUTES = 60
 
-        private val SECTION_HUBS: List<Pair<String, String>> = listOf(
-            "Pour la famille" to "https://www.jw.org/fr/la-bible-et-vous/couples-et-familles/",
-            "Enfants" to "https://www.jw.org/fr/la-bible-et-vous/enfants/",
-            "Adolescents" to "https://www.jw.org/fr/la-bible-et-vous/adolescents/",
-            "Enseignements bibliques" to "https://www.jw.org/fr/la-bible-et-vous/questions-bibliques/",
-            "La Tour de Garde" to "https://www.jw.org/fr/bibliotheque/revues/",
-            "Cahier Vie et ministère" to "https://www.jw.org/fr/bibliotheque/cahier-vie-et-ministere/",
-            "Vidéos" to "https://www.jw.org/fr/bibliotheque/videos/",
-            "Accueil WOL (wol.jw.org)" to WOL_FR_HOME_URL,
-            "Publications WOL (wol.jw.org)" to "https://wol.jw.org/fr/wol/library/r30/lp-f/toutes-les-publications"
-        )
+        fun sectionHubs(lang: AppLanguage = LanguagePreferences.currentLanguage): List<Pair<String, String>> = when (lang) {
+            AppLanguage.FRENCH -> listOf(
+                "Pour la famille" to "https://www.jw.org/fr/la-bible-et-vous/couples-et-familles/",
+                "Enfants" to "https://www.jw.org/fr/la-bible-et-vous/enfants/",
+                "Adolescents" to "https://www.jw.org/fr/la-bible-et-vous/adolescents/",
+                "Enseignements bibliques" to "https://www.jw.org/fr/la-bible-et-vous/questions-bibliques/",
+                "La Tour de Garde" to "https://www.jw.org/fr/bibliotheque/revues/",
+                "Cahier Vie et ministère" to "https://www.jw.org/fr/bibliotheque/cahier-vie-et-ministere/",
+                "Vidéos" to "https://www.jw.org/fr/bibliotheque/videos/",
+                "Accueil WOL (wol.jw.org)" to AppLanguage.FRENCH.wolHomeUrl,
+                "Publications WOL (wol.jw.org)" to "https://wol.jw.org/fr/wol/library/r30/lp-f/toutes-les-publications"
+            )
+            AppLanguage.ENGLISH -> listOf(
+                "Marriage & Family" to "https://www.jw.org/en/bible-teachings/family/",
+                "Children" to "https://www.jw.org/en/bible-teachings/children/",
+                "Teenagers" to "https://www.jw.org/en/bible-teachings/teenagers/",
+                "Bible Questions Answered" to "https://www.jw.org/en/bible-teachings/questions/",
+                "The Watchtower" to "https://www.jw.org/en/library/magazines/",
+                "Life and Ministry Workbook" to "https://www.jw.org/en/library/jw-meeting-workbook/",
+                "Videos" to "https://www.jw.org/en/library/videos/",
+                "WOL Home (wol.jw.org)" to AppLanguage.ENGLISH.wolHomeUrl,
+                "WOL Publications (wol.jw.org)" to "https://wol.jw.org/en/wol/library/r1/lp-e/all-publications"
+            )
+            AppLanguage.SPANISH -> listOf(
+                "Matrimonio y familia" to "https://www.jw.org/es/ense%C3%B1anzas-b%C3%ADblicas/familia/",
+                "Niños" to "https://www.jw.org/es/ense%C3%B1anzas-b%C3%ADblicas/ni%C3%B1os/",
+                "Jóvenes" to "https://www.jw.org/es/ense%C3%B1anzas-b%C3%ADblicas/j%C3%B3venes/",
+                "Preguntas sobre la Biblia" to "https://www.jw.org/es/ense%C3%B1anzas-b%C3%ADblicas/preguntas/",
+                "La Atalaya" to "https://www.jw.org/es/biblioteca/revistas/",
+                "Guía de actividades" to "https://www.jw.org/es/biblioteca/guia-actividades-reunion-testigos-jehova/",
+                "Videos" to "https://www.jw.org/es/biblioteca/videos/",
+                "Inicio WOL (wol.jw.org)" to AppLanguage.SPANISH.wolHomeUrl,
+                "Publicaciones WOL (wol.jw.org)" to "https://wol.jw.org/es/wol/library/r4/lp-s/todas-las-publicaciones"
+            )
+        }
 
         private val BIBLE_REF_REGEX = Regex(
-            """\b(?:1|2|3)?\s?(?:Genèse|Exode|Lévitique|Nombres|Deutéronome|Josué|Juges|Ruth|Samuel|Rois|Chroniques|Esdras|Néhémie|Esther|Job|Psaumes?|Proverbes|Ecclésiaste|Isaïe|Jérémie|Lamentations|Ézéchiel|Daniel|Osée|Joël|Amos|Jonas|Michée|Habacuc|Sophonie|Aggée|Zacharie|Malachie|Matthieu|Marc|Luc|Jean|Actes|Romains|Corinthiens|Galates|Éphésiens|Philippiens|Colossiens|Thessaloniciens|Timothée|Tite|Philémon|Hébreux|Jacques|Pierre|Jude|Révélation|Apocalypse|Gn|Ex|Ps|Pr|Is|Jr|Dn|Mt|Mc|Lc|Jn|Ac|Rm|Co|Ga|Ép|Ph|Col|1Tm|2Tm|Hé|Jc|1P|2P|1Jn|Ré)\s+\d{1,3}(?:[:.,]\s?\d{1,3}(?:[-–]\d{1,3})?)?\b"""
+            """\b(?:1|2|3)?\s?(?:Genèse|Genesis|Génesis|Exode|Exodus|Éxodo|Lévitique|Leviticus|Levítico|Nombres|Numbers|Números|Deutéronome|Deuteronomy|Deuteronomio|Josué|Joshua|Juges|Judges|Jueces|Ruth|Rut|Samuel|Rois|Kings|Reyes|Chroniques|Chronicles|Crónicas|Esdras|Ezra|Néhémie|Nehemiah|Nehemías|Esther|Ester|Job|Psaumes?|Psalms?|Salmos?|Proverbes|Proverbs|Proverbios|Ecclésiaste|Ecclesiastes|Eclesiastés|Isaïe|Isaiah|Isaías|Jérémie|Jeremiah|Jeremías|Lamentations|Lamentaciones|Ézéchiel|Ezekiel|Ezequiel|Daniel|Osée|Hosea|Oseas|Joël|Joel|Amos|Amós|Jonas|Jonah|Jonás|Michée|Micah|Miqueas|Habacuc|Habakkuk|Sophonie|Zephaniah|Sofonías|Aggée|Haggai|Hageo|Zacharie|Zechariah|Zacarías|Malachie|Malachi|Malaquías|Matthieu|Matthew|Mateo|Marc|Mark|Marcos|Luc|Luke|Lucas|Jean|John|Juan|Actes|Acts|Hechos|Romains|Romans|Romanos|Corinthiens|Corinthians|Corintios|Galates|Galatians|Gálatas|Éphésiens|Ephesians|Efesios|Philippiens|Philippians|Filipenses|Colossiens|Colossians|Colosenses|Thessaloniciens|Thessalonians|Tesalonicenses|Timothée|Timothy|Timoteo|Tite|Titus|Tito|Philémon|Philemon|Filemón|Hébreux|Hebrews|Hebreos|Jacques|James|Santiago|Pierre|Peter|Pedro|Jude|Judas|Révélation|Revelation|Apocalipsis|Apocalypse|Gn|Gen|Ex|Éx|Ps|Sal|Pr|Prov|Is|Isa|És|Jr|Jer|Dn|Dan|Mt|Mc|Mr|Lc|Lk|Jn|Ac|Hch|Rm|Rom|Co|Cor|Ga|Gal|Ép|Eph|Ef|Ph|Php|Flp|Col|1Tm|2Tm|1Ti|2Ti|Hé|Heb|Jc|Jas|Stg|1P|2P|1Pe|2Pe|1Jn|Ré|Rev|Ap)\s+\d{1,3}(?:[:.,]\s?\d{1,3}(?:[-–]\d{1,3})?)?\b"""
         )
 
         private val STOP_WORDS = setOf(
+            // FR
             "pour", "avec", "dans", "quel", "quels", "quelle", "quelles", "theme", "themes",
             "etude", "etudes", "culte", "familial", "famille", "individuelle", "personnelle",
             "trouve", "trouver", "cherche", "chercher", "donne", "donner", "propose", "proposer",
             "idees", "idee", "sujet", "sujets", "base", "uniquement", "article", "articles",
             "nous", "vous", "notre", "votre", "plus", "moins", "faire", "avoir", "etre", "sont",
             "sans", "chez", "vers", "tout", "tous", "toute", "toutes", "cette", "cet", "ces",
-            "des", "les", "une", "sur", "par", "est", "qui", "que", "aux", "comment", "quoi"
+            "des", "les", "une", "sur", "par", "est", "qui", "que", "aux", "comment", "quoi",
+            // EN
+            "find", "give", "suggest", "provide", "topic", "topics", "theme", "themes",
+            "study", "worship", "family", "personal", "individual", "with", "from", "that",
+            "this", "these", "those", "about", "what", "which", "your", "our", "their",
+            "have", "has", "will", "would", "could", "should", "least", "hour", "hours",
+            "ideas", "idea", "article", "articles", "and", "the", "for", "how", "when",
+            // ES
+            "para", "con", "sobre", "cual", "cuales", "tema", "temas", "estudio", "estudios",
+            "adoracion", "familia", "familiar", "personal", "individual", "encuentra", "encontrar",
+            "busca", "buscar", "propone", "proponer", "ideas", "idea", "articulo", "articulos",
+            "nosotros", "nuestro", "nuestra", "menos", "hora", "horas", "hacer", "tener",
+            "todo", "todos", "toda", "todas", "esta", "este", "estas", "estos", "una", "unos",
+            "unas", "los", "las", "del", "por", "como", "que"
         )
 
         fun isStrictlyJwOrgUrl(rawUrl: String): Boolean {
@@ -153,30 +204,31 @@ class JwOrgAgentSearchService(
         familySummary: String,
         childrenAges: List<Int>,
         cachedArticles: List<JwArticleCacheEntity>,
-        isOnline: Boolean
+        isOnline: Boolean,
+        lang: AppLanguage = LanguagePreferences.currentLanguage
     ): JwOrgSearchReport = withContext(Dispatchers.IO) {
         val tokens = extractMeaningfulTokens(userQuery)
         val normalizedQuery = normalizeText(userQuery)
-        val queriesExecuted = buildSiteJwQueries(tokens, mode, childrenAges)
+        val queriesExecuted = buildSiteJwQueries(tokens, mode, childrenAges, lang)
         val candidateMap = linkedMapOf<String, JwOrgVerifiedSource>()
         var liveSuccess = false
 
-        // 1. Live retrieval strictly on jw.org and wol.jw.org/fr/wol/h/r30/lp-f when online
+        // 1. Live retrieval strictly on jw.org and wol.jw.org in selected language
         if (isOnline) {
             val searchTerms = if (tokens.isNotEmpty()) tokens.take(4).joinToString(" ") else {
                 when (mode) {
-                    JwAgentStudyMode.FAMILY_WORSHIP -> "culte familial famille"
-                    JwAgentStudyMode.PERSONAL_STUDY -> "étude individuelle foi prière"
-                    JwAgentStudyMode.BOTH -> "culte familial étude biblique"
+                    JwAgentStudyMode.FAMILY_WORSHIP -> txt("culte familial famille", "family worship", "adoracion en familia", lang)
+                    JwAgentStudyMode.PERSONAL_STUDY -> txt("étude individuelle foi prière", "personal study faith prayer", "estudio personal fe oracion", lang)
+                    JwAgentStudyMode.BOTH -> txt("culte familial étude biblique", "family worship bible study", "adoracion familia estudio biblico", lang)
                 }
             }
 
             val urlsToFetch = buildList {
-                add("Recherche jw.org" to "https://www.jw.org/fr/recherche/?q=${Uri.encode(searchTerms)}")
-                add("Accueil WOL (wol.jw.org)" to WOL_FR_HOME_URL)
-                add("Recherche WOL (wol.jw.org)" to JwOrgContentService.buildWolSearchUrl(searchTerms))
-                add("Nouveautés jw.org" to JwOrgContentService.JW_FR_RSS_WHATS_NEW)
-                selectHubsForMode(mode, normalizedQuery, childrenAges).forEach { add(it) }
+                add(txt("Recherche jw.org", "jw.org Search", "Búsqueda jw.org", lang) to JwOrgContentService.buildSearchUrl(searchTerms, lang))
+                add(txt("Accueil WOL (wol.jw.org)", "WOL Home (wol.jw.org)", "Inicio WOL (wol.jw.org)", lang) to JwOrgContentService.wolHomeUrl(lang))
+                add(txt("Recherche WOL (wol.jw.org)", "WOL Search (wol.jw.org)", "Búsqueda WOL (wol.jw.org)", lang) to JwOrgContentService.buildWolSearchUrl(searchTerms, lang))
+                add(txt("Nouveautés jw.org", "jw.org What's New", "Novedades jw.org", lang) to JwOrgContentService.rssWhatsNewUrl(lang))
+                selectHubsForMode(mode, normalizedQuery, childrenAges, lang).forEach { add(it) }
             }.distinctBy { it.second }.filter { isStrictlyJwOrgUrl(it.second) }
 
             val liveBatches = coroutineScope {
@@ -184,7 +236,7 @@ class JwOrgAgentSearchService(
                     async {
                         withTimeoutOrNull(5_500L) {
                             runCatching {
-                                val body = executeStrictJwGet(targetUrl) ?: return@runCatching emptyList()
+                                val body = executeStrictJwGet(targetUrl, lang) ?: return@runCatching emptyList()
                                 if (targetUrl.endsWith(".xml")) {
                                     rssService.parseRssFeed(body, System.currentTimeMillis()).mapNotNull { art ->
                                         if (!isStrictlyJwOrgUrl(art.url)) return@mapNotNull null
@@ -200,7 +252,7 @@ class JwOrgAgentSearchService(
                                         )
                                     }
                                 } else {
-                                    parseJwOrgPageLinks(body, sectionLabel, baseUrl = targetUrl)
+                                    parseJwOrgPageLinks(body, sectionLabel, baseUrl = targetUrl, lang = lang)
                                 }
                             }.getOrDefault(emptyList())
                         }.orEmpty()
@@ -219,7 +271,11 @@ class JwOrgAgentSearchService(
         // 2. Room-cached jw.org & wol.jw.org articles
         cachedArticles.forEach { art ->
             if (isStrictlyJwOrgUrl(art.url)) {
-                val defaultArchiveLabel = if (isWolJwOrgUrl(art.url)) "Archive wol.jw.org" else "Archive jw.org"
+                val defaultArchiveLabel = if (isWolJwOrgUrl(art.url)) {
+                    txt("Archive wol.jw.org", "wol.jw.org Archive", "Archivo wol.jw.org", lang)
+                } else {
+                    txt("Archive jw.org", "jw.org Archive", "Archivo jw.org", lang)
+                }
                 candidateMap.putIfAbsent(
                     art.url,
                     JwOrgVerifiedSource(
@@ -236,51 +292,16 @@ class JwOrgAgentSearchService(
             }
         }
 
-        // 3. Verified jw.org / wol.jw.org entries from the app's StudyMaterialsCatalog
+        // 3. No pre-added catalog themes (live jw.org + cached Room articles only)
         var catalogMatches = 0
-        StudyMaterialsCatalog.ALL_ENTRIES.forEach { entry ->
-            val resolvedLinks = entry.resolveClickableMaterials()
-            val primaryUrl = entry.sourceUrl.ifBlank {
-                resolvedLinks.firstOrNull()?.url.orEmpty()
-            }
-            if (isStrictlyJwOrgUrl(primaryUrl)) {
-                val sectionLabel = when (entry.section) {
-                    StudyCatalogSection.COUPLE -> "Pour la famille (Couple)"
-                    StudyCatalogSection.CHILDREN -> "Enfants"
-                    StudyCatalogSection.TEENS -> "Adolescents"
-                    StudyCatalogSection.PERSONAL -> "Enseignements & Étude"
-                    StudyCatalogSection.DIFFICULTIES -> "Vie chrétienne & Épreuves"
-                    StudyCatalogSection.ISAIAH -> "La prophétie d'Isaïe"
-                    StudyCatalogSection.DANIEL -> "La prophétie de Daniel"
-                    StudyCatalogSection.RELIGIONS -> "Recherche de Dieu"
-                    StudyCatalogSection.INSIGHT_INDEX -> "Étude perspicace & Index WOL"
-                }
-                val wolLinkHint = resolvedLinks.firstOrNull { isWolJwOrgUrl(it.url) }?.url
-                val basePlan = entry.studyPlan.ifBlank { "" }
-                val enrichedPlan = buildString {
-                    if (basePlan.isNotBlank()) append(basePlan).append(" ")
-                    append("Approfondissement (≥ 60 min) via ")
-                    append(wolLinkHint ?: WOL_FR_HOME_URL)
-                }.trim()
-                val source = JwOrgVerifiedSource(
-                    title = entry.title,
-                    url = primaryUrl,
-                    sectionLabel = sectionLabel,
-                    snippet = "${entry.groupLabel} — Matières : ${entry.materials}",
-                    citedVerses = extractBibleReferences("${entry.materials} ${entry.studyPlan}"),
-                    isLiveVerified = false,
-                    audienceHint = entry.targetAudience,
-                    studyPlanHint = enrichedPlan,
-                    estimatedDurationMinutes = if (entry.extraLinks.size >= 4) 75 else MIN_STUDY_DURATION_MINUTES
-                )
-                candidateMap.putIfAbsent(primaryUrl, source)
-            }
-        }
 
         // 4. Score and rank candidates
-        val isOpenEndedThemeRequest = tokens.isEmpty() || normalizedQuery.contains("theme") ||
-            normalizedQuery.contains("idee") || normalizedQuery.contains("culte") ||
-            normalizedQuery.contains("etude") || normalizedQuery.contains("famille")
+        val isOpenEndedThemeRequest = tokens.isEmpty() ||
+            normalizedQuery.contains("theme") || normalizedQuery.contains("tema") || normalizedQuery.contains("topic") ||
+            normalizedQuery.contains("idee") || normalizedQuery.contains("idea") ||
+            normalizedQuery.contains("culte") || normalizedQuery.contains("worship") || normalizedQuery.contains("adoracion") ||
+            normalizedQuery.contains("etude") || normalizedQuery.contains("study") || normalizedQuery.contains("estudio") ||
+            normalizedQuery.contains("famille") || normalizedQuery.contains("family") || normalizedQuery.contains("familia")
 
         val scored = candidateMap.values.map { src ->
             val score = scoreSource(src, tokens, mode, familySummary, childrenAges, isOpenEndedThemeRequest)
@@ -297,14 +318,12 @@ class JwOrgAgentSearchService(
         )
 
         val topCandidates = if (scored.isEmpty() && tokens.isEmpty()) {
-            // Default curated variety across jw.org & wol.jw.org
             val defaults = candidateMap.values.toList()
             val wolItems = defaults.filter { isWolJwOrgUrl(it.url) }.take(2)
             val jwItems = defaults.filter { !isWolJwOrgUrl(it.url) }.take(4)
             (jwItems + wolItems).distinctBy { it.url }.take(6)
         } else {
             val baseTop = scored.take(6).toMutableList()
-            // Garantir la présence d'au moins 1 source wol.jw.org pertinente si disponible
             if (baseTop.none { isWolJwOrgUrl(it.url) }) {
                 val bestWol = scored.firstOrNull { isWolJwOrgUrl(it.url) }
                 if (bestWol != null && baseTop.isNotEmpty()) {
@@ -325,7 +344,7 @@ class JwOrgAgentSearchService(
                     topCandidates.mapIndexed { idx, src ->
                         async {
                             if (idx < 3 && isStrictlyJwOrgUrl(src.url)) {
-                                enrichFromLivePage(src)
+                                enrichFromLivePage(src, lang)
                             } else {
                                 src
                             }
@@ -350,33 +369,36 @@ class JwOrgAgentSearchService(
     private fun buildSiteJwQueries(
         tokens: List<String>,
         mode: JwAgentStudyMode,
-        childrenAges: List<Int>
+        childrenAges: List<Int>,
+        lang: AppLanguage
     ): List<String> {
         val topic = tokens.take(3).joinToString(" ").trim()
+        val langPrefix = lang.code
+        val wolHostPath = lang.wolHomeUrl.removePrefix("https://")
         val queries = mutableListOf<String>()
         if (topic.isNotEmpty()) {
-            queries += "site:jw.org/fr $topic"
-            queries += "site:wol.jw.org/fr/wol $topic"
+            queries += "site:jw.org/$langPrefix $topic"
+            queries += "site:wol.jw.org/$langPrefix/wol $topic"
         } else {
-            queries += "site:wol.jw.org/fr/wol/h/r30/lp-f"
+            queries += "site:$wolHostPath"
         }
         when (mode) {
             JwAgentStudyMode.FAMILY_WORSHIP -> {
                 val ageHint = when {
-                    childrenAges.any { it >= 12 } -> "adolescents"
-                    childrenAges.any { it in 1..11 } -> "enfants"
-                    else -> "couple famille"
+                    childrenAges.any { it >= 12 } -> txt("adolescents", "teenagers", "jovenes", lang)
+                    childrenAges.any { it in 1..11 } -> txt("enfants", "children", "ninos", lang)
+                    else -> txt("couple famille", "family", "familia", lang)
                 }
-                queries += "site:jw.org/fr/la-bible-et-vous/$ageHint ${topic.ifBlank { "culte familial" }}".trim()
-                queries += "site:wol.jw.org/fr/wol/h/r30/lp-f ${topic.ifBlank { "famille perspicace" }}".trim()
+                queries += "site:jw.org/$langPrefix/$ageHint ${topic.ifBlank { txt("culte familial", "family worship", "adoracion en familia", lang) }}".trim()
+                queries += "site:$wolHostPath ${topic.ifBlank { txt("famille perspicace", "family insight", "familia perspicacia", lang) }}".trim()
             }
             JwAgentStudyMode.PERSONAL_STUDY -> {
-                queries += "site:jw.org/fr/la-bible-et-vous/questions-bibliques ${topic.ifBlank { "étude biblique" }}".trim()
-                queries += "site:wol.jw.org/fr/wol/h/r30/lp-f ${topic.ifBlank { "étude perspicace index" }}".trim()
+                queries += "site:jw.org/$langPrefix ${topic.ifBlank { txt("étude biblique", "bible study", "estudio biblico", lang) }}".trim()
+                queries += "site:$wolHostPath ${topic.ifBlank { txt("étude perspicace index", "study insight index", "estudio perspicacia indice", lang) }}".trim()
             }
             JwAgentStudyMode.BOTH -> {
-                queries += "site:jw.org/fr/la-bible-et-vous/couples-et-familles ${topic.ifBlank { "culte familial" }}".trim()
-                queries += "site:wol.jw.org/fr/wol/h/r30/lp-f ${topic.ifBlank { "étude biblique" }}".trim()
+                queries += "site:jw.org/$langPrefix ${topic.ifBlank { txt("culte familial", "family worship", "adoracion en familia", lang) }}".trim()
+                queries += "site:$wolHostPath ${topic.ifBlank { txt("étude biblique", "bible study", "estudio biblico", lang) }}".trim()
             }
         }
         return queries.distinct()
@@ -385,26 +407,32 @@ class JwOrgAgentSearchService(
     private fun selectHubsForMode(
         mode: JwAgentStudyMode,
         normalizedQuery: String,
-        childrenAges: List<Int>
+        childrenAges: List<Int>,
+        lang: AppLanguage
     ): List<Pair<String, String>> {
+        val hubsByLang = sectionHubs(lang)
         val hubs = mutableListOf<Pair<String, String>>()
         if (mode == JwAgentStudyMode.FAMILY_WORSHIP || mode == JwAgentStudyMode.BOTH) {
-            hubs += SECTION_HUBS[0] // Pour la famille
-            if (childrenAges.any { it in 1..11 } || normalizedQuery.contains("enfant")) {
-                hubs += SECTION_HUBS[1] // Enfants
+            hubs += hubsByLang[0]
+            if (childrenAges.any { it in 1..11 } || normalizedQuery.contains("enfant") ||
+                normalizedQuery.contains("child") || normalizedQuery.contains("nino")
+            ) {
+                hubs += hubsByLang[1]
             }
-            if (childrenAges.any { it >= 12 } || normalizedQuery.contains("ado")) {
-                hubs += SECTION_HUBS[2] // Adolescents
+            if (childrenAges.any { it >= 12 } || normalizedQuery.contains("ado") ||
+                normalizedQuery.contains("teen") || normalizedQuery.contains("joven")
+            ) {
+                hubs += hubsByLang[2]
             }
-            hubs += SECTION_HUBS[6] // Vidéos
+            hubs += hubsByLang[6]
         }
         if (mode == JwAgentStudyMode.PERSONAL_STUDY || mode == JwAgentStudyMode.BOTH) {
-            hubs += SECTION_HUBS[3] // Enseignements bibliques
-            hubs += SECTION_HUBS[4] // La Tour de Garde
-            hubs += SECTION_HUBS[5] // Cahier Vie et ministère
-            hubs += SECTION_HUBS[8] // Publications WOL
+            hubs += hubsByLang[3]
+            hubs += hubsByLang[4]
+            hubs += hubsByLang[5]
+            hubs += hubsByLang[8]
         }
-        hubs += SECTION_HUBS[7] // Accueil WOL (wol.jw.org/fr/wol/h/r30/lp-f)
+        hubs += hubsByLang[7]
         return hubs.distinctBy { it.second }.take(5)
     }
 
@@ -427,34 +455,38 @@ class JwOrgAgentSearchService(
             }
         }
 
-        // Strict check for specific topic searches: require at least one keyword hit
         if (tokens.isNotEmpty() && matchedTokenCount == 0 && !isOpenEndedThemeRequest) {
             return 0
         }
 
-        // Audience & mode alignment
         val aud = src.audienceHint.lowercase()
         val sec = src.sectionLabel.lowercase()
         when (mode) {
             JwAgentStudyMode.FAMILY_WORSHIP -> {
                 if (aud.contains("couple") || aud.contains("children") || aud.contains("teen") ||
-                    aud == "family" || sec.contains("famille") || sec.contains("enfant") || sec.contains("ado") || sec.contains("vidéo")
+                    aud == "family" || sec.contains("famille") || sec.contains("family") ||
+                    sec.contains("familia") || sec.contains("enfant") || sec.contains("child") ||
+                    sec.contains("niñ") || sec.contains("ado") || sec.contains("teen") ||
+                    sec.contains("jóven") || sec.contains("vidéo") || sec.contains("video")
                 ) {
                     score += 8
                 }
-                if (childrenAges.any { it in 1..11 } && (aud.contains("children") || sec.contains("enfant"))) {
+                if (childrenAges.any { it in 1..11 } && (aud.contains("children") || sec.contains("enfant") || sec.contains("child") || sec.contains("niñ"))) {
                     score += 10
                 }
-                if (childrenAges.any { it >= 12 } && (aud.contains("teen") || sec.contains("ado"))) {
+                if (childrenAges.any { it >= 12 } && (aud.contains("teen") || sec.contains("ado") || sec.contains("teen") || sec.contains("jóven"))) {
                     score += 10
                 }
-                if (childrenAges.isEmpty() && familySummary.contains("Couple", ignoreCase = true) && aud == "couple") {
+                if (childrenAges.isEmpty() && (familySummary.contains("Couple", ignoreCase = true) || familySummary.contains("Pareja", ignoreCase = true)) && aud == "couple") {
                     score += 8
                 }
             }
             JwAgentStudyMode.PERSONAL_STUDY -> {
-                if (aud == "personal" || aud == "all" || sec.contains("étude") || sec.contains("prophétie") ||
-                    sec.contains("perspicace") || sec.contains("wol") || sec.contains("tour de garde") || sec.contains("enseignements")
+                if (aud == "personal" || aud == "all" || sec.contains("étude") || sec.contains("study") ||
+                    sec.contains("estudio") || sec.contains("prophétie") || sec.contains("prophecy") ||
+                    sec.contains("profecía") || sec.contains("perspicace") || sec.contains("insight") ||
+                    sec.contains("perspicacia") || sec.contains("wol") || sec.contains("tour de garde") ||
+                    sec.contains("watchtower") || sec.contains("atalaya") || sec.contains("enseignements")
                 ) {
                     score += 8
                 }
@@ -474,13 +506,21 @@ class JwOrgAgentSearchService(
         return score
     }
 
-    private fun executeStrictJwGet(url: String): String? {
+    private fun executeStrictJwGet(
+        url: String,
+        lang: AppLanguage = LanguagePreferences.currentLanguage
+    ): String? {
         if (!isStrictlyJwOrgUrl(url)) return null
+        val acceptLang = when (lang) {
+            AppLanguage.FRENCH -> "fr-FR,fr;q=0.9"
+            AppLanguage.ENGLISH -> "en-US,en;q=0.9"
+            AppLanguage.SPANISH -> "es-ES,es;q=0.9"
+        }
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "Mozilla/5.0 (Android; CulteEtEtude/1.0)")
             .header("Accept", "text/html,application/rss+xml,application/xml;q=0.9")
-            .header("Accept-Language", "fr-FR,fr;q=0.9")
+            .header("Accept-Language", acceptLang)
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -494,25 +534,28 @@ class JwOrgAgentSearchService(
     internal fun parseJwOrgPageLinks(
         html: String,
         sectionLabel: String,
-        baseUrl: String = "https://www.jw.org"
+        baseUrl: String = "https://www.jw.org",
+        lang: AppLanguage = LanguagePreferences.currentLanguage
     ): List<JwOrgVerifiedSource> {
         val results = mutableListOf<JwOrgVerifiedSource>()
         val seenUrls = hashSetOf<String>()
         val baseHost = if (isWolJwOrgUrl(baseUrl)) WOL_FR_BASE_URL else "https://www.jw.org"
         val anchorRegex = Regex(
-            """<a[^>]+href=["'](https?://(?:www\.|wol\.)?jw\.org/fr/[^"'#]+|/fr/(?:bibliotheque|la-bible-et-vous|temoins-de-jehovah)/[^"'#]+|/fr/wol/(?:d|library|lv|b|h|pc|dx)/[^"'#]+)["'][^>]*>(.*?)</a>""",
+            """<a[^>]+href=["'](https?://(?:www\.|wol\.)?jw\.org/(?:fr|en|es)/[^"'#]+|/(?:fr|en|es)/(?:bibliotheque|library|biblioteca|la-bible-et-vous|bible-teachings|ense[^"'/]+|temoins-de-jehovah|jehovahs-witnesses|testigos-de-jehova)/[^"'#]+|/(?:fr|en|es)/wol/(?:d|library|lv|b|h|pc|dx)/[^"'#]+)["'][^>]*>(.*?)</a>""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
         anchorRegex.findAll(html).forEach { match ->
             val rawHref = match.groupValues[1].trim()
             val fullUrl = when {
                 rawHref.startsWith("http", ignoreCase = true) -> rawHref
-                rawHref.startsWith("/fr/wol/", ignoreCase = true) -> "$WOL_FR_BASE_URL$rawHref"
+                rawHref.contains("/wol/", ignoreCase = true) -> "$WOL_FR_BASE_URL$rawHref"
                 else -> "$baseHost$rawHref"
             }
             if (!isStrictlyJwOrgUrl(fullUrl) ||
                 fullUrl.contains("/mediaitems/") ||
                 fullUrl.contains("/recherche/") ||
+                fullUrl.contains("/search/") ||
+                fullUrl.contains("/busqueda/") ||
                 fullUrl.contains("/wol/s/") ||
                 fullUrl.contains("/wol/pref/")
             ) {
@@ -526,9 +569,19 @@ class JwOrgAgentSearchService(
                     url = fullUrl,
                     sectionLabel = sectionLabel,
                     snippet = if (isWol) {
-                        "Ressource officielle repérée dans la rubrique $sectionLabel sur wol.jw.org (Bibliothèque en ligne)."
+                        txt(
+                            "Ressource officielle repérée dans la rubrique $sectionLabel sur wol.jw.org (Bibliothèque en ligne).",
+                            "Official resource found in $sectionLabel on wol.jw.org (Watchtower Online Library).",
+                            "Recurso oficial encontrado en $sectionLabel en wol.jw.org (Biblioteca en Línea).",
+                            lang
+                        )
                     } else {
-                        "Page officielle repérée dans la rubrique $sectionLabel sur jw.org."
+                        txt(
+                            "Page officielle repérée dans la rubrique $sectionLabel sur jw.org.",
+                            "Official page found in $sectionLabel on jw.org.",
+                            "Página oficial encontrada en $sectionLabel en jw.org.",
+                            lang
+                        )
                     },
                     citedVerses = extractBibleReferences(cleanTitle),
                     isLiveVerified = true,
@@ -539,9 +592,12 @@ class JwOrgAgentSearchService(
         return results.take(25)
     }
 
-    private fun enrichFromLivePage(source: JwOrgVerifiedSource): JwOrgVerifiedSource {
+    private fun enrichFromLivePage(
+        source: JwOrgVerifiedSource,
+        lang: AppLanguage = LanguagePreferences.currentLanguage
+    ): JwOrgVerifiedSource {
         if (!isStrictlyJwOrgUrl(source.url)) return source
-        val html = runCatching { executeStrictJwGet(source.url) }.getOrNull() ?: return source
+        val html = runCatching { executeStrictJwGet(source.url, lang) }.getOrNull() ?: return source
         val details = parsePageDetails(html)
         val mergedTitle = details.title.ifBlank { source.title }
         val mergedSnippet = details.snippet.ifBlank { source.snippet }
@@ -581,6 +637,10 @@ class JwOrgAgentSearchService(
             .removeSuffix("— JW.ORG")
             .removeSuffix("| Bibliothèque en ligne")
             .removeSuffix("— Bibliothèque en ligne Watchtower")
+            .removeSuffix("| Watchtower ONLINE LIBRARY")
+            .removeSuffix("— Watchtower ONLINE LIBRARY")
+            .removeSuffix("| BIBLIOTECA EN LÍNEA Watchtower")
+            .removeSuffix("— BIBLIOTECA EN LÍNEA Watchtower")
             .removeSuffix("| WOL")
             .trim()
         val finalTitle = h1.ifBlank { docTitle }

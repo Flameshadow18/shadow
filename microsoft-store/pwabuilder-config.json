@@ -1,0 +1,28 @@
+{
+  "name": "Culte et Étude",
+  "packageId": "YOUR_PUBLISHER.CulteEtEtude",
+  "publisher": {
+    "displayName": "Culte et Étude",
+    "commonName": "CN=YOUR-PUBLISHER-GUID-FROM-PARTNER-CENTER"
+  },
+  "version": "4.0.0.0",
+  "classicPackage": {
+    "generate": true,
+    "version": "4.0.0.0"
+  },
+  "allowSigning": false,
+  "manifestPath": "public/manifest.webmanifest",
+  "themeColor": "#1E3A5F",
+  "backgroundColor": "#1E3A5F",
+  "targetDeviceFamilies": [
+    "Windows.Desktop",
+    "Windows.Universal"
+  ],
+  "assets": {
+    "storeLogo": "microsoft-store/Assets/StoreLogo.png",
+    "square44x44": "microsoft-store/Assets/Square44x44Logo.png",
+    "square150x150": "microsoft-store/Assets/Square150x150Logo.png",
+    "wide310x150": "microsoft-store/Assets/Wide310x150Logo.png",
+    "splashScreen": "microsoft-store/Assets/SplashScreen.png"
+  }
+}

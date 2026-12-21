@@ -54,6 +54,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.remote.ServiceProfile
+import com.example.i18n.AppLanguage
+import com.example.i18n.L
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.txt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -86,7 +91,8 @@ object ServiceMilestoneDetector {
         previousMonthlyPercent: Int,
         newMonthlyPercent: Int,
         previousAnnualPercent: Int,
-        newAnnualPercent: Int
+        newAnnualPercent: Int,
+        lang: AppLanguage = LanguagePreferences.currentLanguage
     ): ServiceMilestoneEvent? {
         if (newMonthlyMinutes <= previousMonthlyMinutes && newMonthlyPercent <= previousMonthlyPercent && newAnnualPercent <= previousAnnualPercent) {
             return null
@@ -99,37 +105,87 @@ object ServiceMilestoneDetector {
                 return when (newTier) {
                     25 -> ServiceMilestoneEvent(
                         id = "monthly_25_$newMonthlyMinutes",
-                        badgeLabel = "25 %",
-                        titleFr = "Palier des 25 % franchi !",
-                        subtitleFr = "Un quart de votre objectif mensuel (${profile.monthlyGoalHours}h) est déjà accompli.",
+                        badgeLabel = txt("25 %", "25%", "25 %", lang),
+                        titleFr = txt(
+                            "Palier des 25 % franchi !",
+                            "25% milestone reached!",
+                            "¡Meta del 25 % alcanzada!",
+                            lang
+                        ),
+                        subtitleFr = txt(
+                            "Un quart de votre objectif mensuel (${profile.monthlyGoalHours}h) est déjà accompli.",
+                            "A quarter of your monthly goal (${profile.monthlyGoalHours}h) is already complete.",
+                            "Ya completaste una cuarta parte de tu meta mensual (${profile.monthlyGoalHours}h).",
+                            lang
+                        ),
                         isFullGoalReached = false
                     )
                     50 -> ServiceMilestoneEvent(
                         id = "monthly_50_$newMonthlyMinutes",
-                        badgeLabel = "50 %",
-                        titleFr = "Mi-parcours atteint !",
-                        subtitleFr = "Vous êtes à la moitié de votre objectif mensuel de ${profile.monthlyGoalHours}h.",
+                        badgeLabel = txt("50 %", "50%", "50 %", lang),
+                        titleFr = txt(
+                            "Mi-parcours atteint !",
+                            "Halfway there!",
+                            "¡A mitad de camino!",
+                            lang
+                        ),
+                        subtitleFr = txt(
+                            "Vous êtes à la moitié de votre objectif mensuel de ${profile.monthlyGoalHours}h.",
+                            "You are halfway to your ${profile.monthlyGoalHours}h monthly goal.",
+                            "Estás a la mitad de tu meta mensual de ${profile.monthlyGoalHours}h.",
+                            lang
+                        ),
                         isFullGoalReached = false
                     )
                     75 -> ServiceMilestoneEvent(
                         id = "monthly_75_$newMonthlyMinutes",
-                        badgeLabel = "75 %",
-                        titleFr = "Dernière ligne droite (75 %) !",
-                        subtitleFr = "Plus que quelques heures pour compléter votre mois de ${profile.monthlyGoalHours}h.",
+                        badgeLabel = txt("75 %", "75%", "75 %", lang),
+                        titleFr = txt(
+                            "Dernière ligne droite (75 %) !",
+                            "Final stretch (75%)!",
+                            "¡Recta final (75 %)!",
+                            lang
+                        ),
+                        subtitleFr = txt(
+                            "Plus que quelques heures pour compléter votre mois de ${profile.monthlyGoalHours}h.",
+                            "Only a few hours left to complete your ${profile.monthlyGoalHours}h month.",
+                            "Solo faltan unas horas para completar tu mes de ${profile.monthlyGoalHours}h.",
+                            lang
+                        ),
                         isFullGoalReached = false
                     )
                     100 -> ServiceMilestoneEvent(
                         id = "monthly_100_$newMonthlyMinutes",
-                        badgeLabel = "100 %",
-                        titleFr = "Objectif mensuel atteint !",
-                        subtitleFr = "Bravo ! Vos ${profile.monthlyGoalHours}h pour ce mois sont accomplies.",
+                        badgeLabel = txt("100 %", "100%", "100 %", lang),
+                        titleFr = txt(
+                            "Objectif mensuel atteint !",
+                            "Monthly goal reached!",
+                            "¡Meta mensual alcanzada!",
+                            lang
+                        ),
+                        subtitleFr = txt(
+                            "Bravo ! Vos ${profile.monthlyGoalHours}h pour ce mois sont accomplies.",
+                            "Well done! Your ${profile.monthlyGoalHours}h for this month are complete.",
+                            "¡Bien hecho! Tus ${profile.monthlyGoalHours}h de este mes están completas.",
+                            lang
+                        ),
                         isFullGoalReached = true
                     )
                     else -> ServiceMilestoneEvent(
                         id = "monthly_125_$newMonthlyMinutes",
                         badgeLabel = "${newMonthlyPercent}%",
-                        titleFr = "Objectif dépassé avec zèle !",
-                        subtitleFr = "Vous totalisez ${ServiceReportViewModel.formatMinutesFr(newMonthlyMinutes)} sur ${profile.monthlyGoalHours}h.",
+                        titleFr = txt(
+                            "Objectif dépassé avec zèle !",
+                            "Goal exceeded with zeal!",
+                            "¡Meta superada con celo!",
+                            lang
+                        ),
+                        subtitleFr = txt(
+                            "Vous totalisez ${ServiceReportViewModel.formatMinutes(newMonthlyMinutes, lang)} sur ${profile.monthlyGoalHours}h.",
+                            "You have reached ${ServiceReportViewModel.formatMinutes(newMonthlyMinutes, lang)} out of ${profile.monthlyGoalHours}h.",
+                            "Llevas ${ServiceReportViewModel.formatMinutes(newMonthlyMinutes, lang)} de ${profile.monthlyGoalHours}h.",
+                            lang
+                        ),
                         isFullGoalReached = true
                     )
                 }
@@ -141,8 +197,18 @@ object ServiceMilestoneDetector {
                 return ServiceMilestoneEvent(
                     id = "free_${newHourTier}h_$newMonthlyMinutes",
                     badgeLabel = "${newHourTier}h",
-                    titleFr = "Cap des ${newHourTier} heures franchi !",
-                    subtitleFr = "Total du mois : ${ServiceReportViewModel.formatMinutesFr(newMonthlyMinutes)} de ministère.",
+                    titleFr = txt(
+                        "Cap des ${newHourTier} heures franchi !",
+                        "${newHourTier}-hour milestone reached!",
+                        "¡Meta de ${newHourTier} horas alcanzada!",
+                        lang
+                    ),
+                    subtitleFr = txt(
+                        "Total du mois : ${ServiceReportViewModel.formatMinutes(newMonthlyMinutes, lang)} de ministère.",
+                        "Monthly total: ${ServiceReportViewModel.formatMinutes(newMonthlyMinutes, lang)} in the ministry.",
+                        "Total del mes: ${ServiceReportViewModel.formatMinutes(newMonthlyMinutes, lang)} de ministerio.",
+                        lang
+                    ),
                     isFullGoalReached = false
                 )
             }
@@ -153,14 +219,29 @@ object ServiceMilestoneDetector {
             val newAnnualTier = highestGoalMilestoneReached(newAnnualPercent)
             if (newAnnualTier > prevAnnualTier) {
                 val annualTitle = when (newAnnualTier) {
-                    100 -> "Objectif annuel de ${profile.annualGoalHours}h atteint !"
-                    else -> "Palier annuel de $newAnnualTier % franchi !"
+                    100 -> txt(
+                        "Objectif annuel de ${profile.annualGoalHours}h atteint !",
+                        "Annual goal of ${profile.annualGoalHours}h reached!",
+                        "¡Meta anual de ${profile.annualGoalHours}h alcanzada!",
+                        lang
+                    )
+                    else -> txt(
+                        "Palier annuel de $newAnnualTier % franchi !",
+                        "Annual $newAnnualTier% milestone reached!",
+                        "¡Meta anual del $newAnnualTier % alcanzada!",
+                        lang
+                    )
                 }
                 return ServiceMilestoneEvent(
                     id = "annual_${newAnnualTier}_$newAnnualPercent",
-                    badgeLabel = "$newAnnualTier % an",
+                    badgeLabel = txt("$newAnnualTier % an", "$newAnnualTier% yr", "$newAnnualTier % año", lang),
                     titleFr = annualTitle,
-                    subtitleFr = "Votre régularité porte du fruit sur l'année (${profile.annualGoalHours}h).",
+                    subtitleFr = txt(
+                        "Votre régularité porte du fruit sur l'année (${profile.annualGoalHours}h).",
+                        "Your consistency is bearing fruit across the year (${profile.annualGoalHours}h).",
+                        "Tu constancia está dando fruto durante el año (${profile.annualGoalHours}h).",
+                        lang
+                    ),
                     isFullGoalReached = newAnnualTier >= 100,
                     isAnnualMilestone = true
                 )
@@ -191,6 +272,7 @@ fun rememberServiceDashboardAnimationState(
     profile: ServiceProfile,
     dashboard: ServiceDashboardSummary
 ): ServiceDashboardAnimationState {
+    val appLanguage = LocalAppLanguage.current
     val contextKey = "$monthKey:${profile.code}"
     var lastObservedContextKey by remember { mutableStateOf(contextKey) }
     var lastObservedMonthlyMinutes by remember { mutableIntStateOf(dashboard.monthlyDoneMinutes) }
@@ -231,7 +313,8 @@ fun rememberServiceDashboardAnimationState(
             previousMonthlyPercent = lastObservedMonthlyPercent,
             newMonthlyPercent = dashboard.monthlyCompletionPercent,
             previousAnnualPercent = lastObservedAnnualPercent,
-            newAnnualPercent = dashboard.annualCompletionPercent
+            newAnnualPercent = dashboard.annualCompletionPercent,
+            lang = appLanguage
         )
 
         lastObservedMonthlyMinutes = dashboard.monthlyDoneMinutes
@@ -430,7 +513,11 @@ fun ServiceMilestoneCelebrationBanner(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Fermer la notification de palier",
+                        contentDescription = L(
+                            "Fermer la notification de palier",
+                            "Close milestone banner",
+                            "Cerrar notificación de hito"
+                        ),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
@@ -445,6 +532,7 @@ fun ServiceHourDeltaPill(
     deltaMinutes: Int,
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = LocalAppLanguage.current
     AnimatedVisibility(
         visible = deltaMinutes != 0,
         enter = fadeIn(tween(200)) + slideInVertically(initialOffsetY = { it / 2 }),
@@ -452,7 +540,7 @@ fun ServiceHourDeltaPill(
         modifier = modifier
     ) {
         val isPositive = deltaMinutes > 0
-        val absFormatted = ServiceReportViewModel.formatMinutesFr(kotlin.math.abs(deltaMinutes))
+        val absFormatted = ServiceReportViewModel.formatMinutes(kotlin.math.abs(deltaMinutes), appLanguage)
         val text = if (isPositive) "+$absFormatted" else "-$absFormatted"
         val bg = if (isPositive) {
             MaterialTheme.colorScheme.tertiary

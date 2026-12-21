@@ -93,7 +93,7 @@ button {
   justify-content: center;
 }
 
-/* Conteneur Mobile First */
+/* Conteneur adaptatif Mobile / Desktop Windows */
 .app-container {
   max-width: 680px;
   margin: 0 auto;
@@ -104,6 +104,15 @@ button {
   background-color: var(--bg-app);
 }
 
+@media (min-width: 900px) {
+  .app-container {
+    max-width: 960px;
+    border-left: 1px solid var(--border-subtle);
+    border-right: 1px solid var(--border-subtle);
+    box-shadow: var(--shadow-lg);
+  }
+}
+
 /* En-tête */
 .app-header {
   position: sticky;
@@ -111,7 +120,7 @@ button {
   z-index: 50;
   background-color: var(--bg-card);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 10px 16px;
+  padding: calc(10px + env(titlebar-area-height, 0px)) 16px 10px 16px;
   backdrop-filter: blur(12px);
 }
 

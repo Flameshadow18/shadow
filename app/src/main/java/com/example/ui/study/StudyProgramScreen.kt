@@ -1,7 +1,5 @@
 package com.example.ui.study
 
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -13,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -38,7 +35,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -46,12 +42,12 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FamilyRestroom
@@ -66,10 +62,13 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.Tune
 import com.example.reminder.StudyNotificationManager
 import com.example.reminder.StudyReminderType
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -86,6 +85,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -99,11 +99,11 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,18 +111,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.JwArticleCacheEntity
-import com.example.data.local.StudyCatalogSection
-import com.example.data.local.StudyMaterialsCatalog
 import com.example.data.local.StudyProgramSeedData
 import com.example.data.local.StudySessionEntity
 import com.example.data.local.StudyThemeIdea
-import com.example.data.remote.FamilyType
 import com.example.data.remote.JwOrgContentService
+import com.example.i18n.AppDateLocalization
+import com.example.i18n.L
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.StudyContentLocalization
+import com.example.i18n.txt
 import com.example.ui.adaptive.LocalAdaptiveWindowInfo
 import com.example.ui.adaptive.desktopPointerHover
+import com.example.ui.common.InAppLinkBrowserDialog
 import com.example.ui.theme.warmHeaderBackgroundBrush
 import com.example.ui.theme.warmScreenBackgroundBrush
 import com.example.utils.NotesExportAndShareHelper
+import com.example.utils.SessionLinksHelper
 
 @Composable
 fun CulteFamilialScreen(
@@ -134,8 +138,12 @@ fun CulteFamilialScreen(
 ) {
     StudyProgramScreen(
         viewModel = viewModel,
-        screenTitle = "Culte familial",
-        screenSubtitle = "Programme partagé avec votre foyer",
+        screenTitle = L("Culte familial", "Family Worship", "Adoración en familia"),
+        screenSubtitle = L(
+            "Programme partagé avec votre foyer",
+            "Program shared with your household",
+            "Programa compartido con tu hogar"
+        ),
         onOpenFamilySettings = onOpenFamilySettings,
         onOpenNotesExport = onOpenNotesExport,
         onOpenJwOrgAgent = onOpenJwOrgAgent,
@@ -153,8 +161,12 @@ fun EtudeIndividuelleScreen(
 ) {
     StudyProgramScreen(
         viewModel = viewModel,
-        screenTitle = "Étude individuelle",
-        screenSubtitle = "Programme personnel strictement privé",
+        screenTitle = L("Étude individuelle", "Personal Study", "Estudio personal"),
+        screenSubtitle = L(
+            "Programme personnel strictement privé",
+            "Strictly private personal program",
+            "Programa personal estrictamente privado"
+        ),
         onOpenFamilySettings = onOpenFamilySettings,
         onOpenNotesExport = onOpenNotesExport,
         onOpenJwOrgAgent = onOpenJwOrgAgent,
@@ -175,6 +187,7 @@ fun StudyProgramScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val isFamily = uiState.profileType == StudyProgramSeedData.PROFILE_FAMILY
 
     var sessionForThemeEdit by remember { mutableStateOf<StudySessionEntity?>(null) }
@@ -185,9 +198,8 @@ fun StudyProgramScreen(
     var communityDialogInitialTab by remember { mutableStateOf(0) }
     var showStudyRemindersDialog by remember { mutableStateOf(false) }
     var showPersonalDailyPlannerDialog by remember { mutableStateOf(false) }
-    var showMaterialsLibraryDialog by remember { mutableStateOf(false) }
-    var materialsLibrarySection by remember { mutableStateOf<StudyCatalogSection?>(null) }
-    var showResetReloadThemesDialog by remember { mutableStateOf(false) }
+    var showAiProgramGeneratorDialog by remember { mutableStateOf(false) }
+    var inAppBrowserTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showFamilyCalendarMode by rememberSaveable { mutableStateOf(false) }
     var showStudyControls by rememberSaveable { mutableStateOf(false) }
     val adaptiveInfo = LocalAdaptiveWindowInfo.current
@@ -198,13 +210,14 @@ fun StudyProgramScreen(
             hour = 19,
             minute = 0,
             leadMinutes = 0
-        ) to "Rappel quotidien désactivé",
+        ) to txt("Rappel quotidien désactivé", "Daily reminder off", "Recordatorio diario desactivado", appLanguage),
         showPersonalDailyPlannerDialog,
-        showStudyRemindersDialog
+        showStudyRemindersDialog,
+        appLanguage
     ) {
         value = withContext(Dispatchers.IO) {
             val mgr = StudyNotificationManager(context)
-            mgr.getConfig(StudyReminderType.PERSONAL_STUDY) to mgr.getPersonalDailySummaryFr()
+            mgr.getConfig(StudyReminderType.PERSONAL_STUDY) to mgr.getPersonalDailySummaryFr(appLanguage)
         }
     }
     val personalDailyConfig = personalDailyReminderInfo.first
@@ -302,9 +315,9 @@ fun StudyProgramScreen(
                             val compactSummarySubtitle = if (showStudyControls) {
                                 screenSubtitle
                             } else if (isFamily) {
-                                "${uiState.activeFamilyViewProfile.labelFr} · ${uiState.completedSessionsCount}/${uiState.totalSessionsCount} (${uiState.progressPercent}%)"
+                                "${uiState.activeFamilyViewProfile.localizedLabel(appLanguage)} · ${uiState.completedSessionsCount}/${uiState.totalSessionsCount} (${uiState.progressPercent}%)"
                             } else {
-                                "Privé · ${uiState.completedSessionsCount}/${uiState.totalSessionsCount} (${uiState.progressPercent}%)"
+                                "${L("Privé", "Private", "Privado")} · ${uiState.completedSessionsCount}/${uiState.totalSessionsCount} (${uiState.progressPercent}%)"
                             }
                             Text(
                                 text = compactSummarySubtitle,
@@ -339,18 +352,22 @@ fun StudyProgramScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Tune,
-                            contentDescription = if (showStudyControls) "Masquer les paramètres" else "Afficher les paramètres",
+                            contentDescription = if (showStudyControls) {
+                                L("Masquer les paramètres", "Hide options", "Ocultar opciones")
+                            } else {
+                                L("Afficher les paramètres", "Show options", "Mostrar opciones")
+                            },
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = if (showStudyControls) {
-                                "Masquer"
+                                L("Masquer", "Hide", "Ocultar")
                             } else if (activeStudyBadgeCount > 0) {
-                                "Options ($activeStudyBadgeCount)"
+                                "${L("Options", "Options", "Opciones")} ($activeStudyBadgeCount)"
                             } else {
-                                "Options"
+                                L("Options", "Options", "Opciones")
                             },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -412,7 +429,7 @@ fun StudyProgramScreen(
                                     } else {
                                         Icons.Default.Public
                                     },
-                                    contentDescription = "Thèmes communautaires",
+                                    contentDescription = L("Thèmes communautaires", "Community themes", "Temas de la comunidad"),
                                     modifier = Modifier.size(16.dp)
                                 )
                                 if (uiState.isAdmin && uiState.pendingThemesForAdmin.isNotEmpty()) {
@@ -441,7 +458,7 @@ fun StudyProgramScreen(
                                 } else {
                                     Icon(
                                         imageVector = Icons.Default.Refresh,
-                                        contentDescription = "Actualiser depuis jw.org",
+                                        contentDescription = L("Actualiser depuis jw.org", "Refresh from jw.org", "Actualizar desde jw.org"),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -450,29 +467,37 @@ fun StudyProgramScreen(
                             }
 
                             OutlinedButton(
-                                onClick = { showResetReloadThemesDialog = true },
-                                enabled = !uiState.isUpdatingThemes,
+                                onClick = { showAiProgramGeneratorDialog = true },
+                                enabled = !uiState.isUpdatingThemes && !uiState.isGeneratingAiProgram,
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 modifier = Modifier
                                     .desktopPointerHover()
-                                    .testTag("reset_reload_themes_button_${uiState.profileType}")
+                                    .testTag("ai_generator_button_${uiState.profileType}")
                             ) {
-                                if (uiState.isUpdatingThemes) {
+                                if (uiState.isGeneratingAiProgram || uiState.isUpdatingThemes) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(16.dp),
                                         strokeWidth = 2.dp
                                     )
                                 } else {
                                     Icon(
-                                        imageVector = Icons.Default.Autorenew,
-                                        contentDescription = "Charger de nouveaux thèmes ou réinitialiser",
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = L(
+                                            "Générer le programme avec l'IA",
+                                            "Generate schedule with AI",
+                                            "Generar programa con IA"
+                                        ),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Nouveaux thèmes / Réinitialiser",
+                                    text = L(
+                                        "Générer IA",
+                                        "AI Generate",
+                                        "Generar IA"
+                                    ),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1
@@ -486,8 +511,12 @@ fun StudyProgramScreen(
                                     .testTag("open_jw_org_agent_button_${uiState.profileType}")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = "Ouvrir l'agent de recherche jw.org",
+                                    imageVector = Icons.Default.Public,
+                                    contentDescription = L(
+                                        "Ouvrir l'agent de recherche jw.org",
+                                        "Open jw.org study assistant",
+                                        "Abrir agente de estudio jw.org"
+                                    ),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -506,7 +535,11 @@ fun StudyProgramScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Notifications,
-                                    contentDescription = "Rappels et notifications locales",
+                                    contentDescription = L(
+                                        "Rappels et notifications locales",
+                                        "Reminders & local notifications",
+                                        "Recordatorios y notificaciones locales"
+                                    ),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -519,7 +552,11 @@ fun StudyProgramScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.PictureAsPdf,
-                                    contentDescription = "Exporter toutes les notes personnelles",
+                                    contentDescription = L(
+                                        "Exporter toutes les notes personnelles",
+                                        "Export all personal notes",
+                                        "Exportar todas las notas personales"
+                                    ),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -531,8 +568,8 @@ fun StudyProgramScreen(
                                     .testTag("family_settings_button_${uiState.profileType}")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.FamilyRestroom,
-                                    contentDescription = "Foyer et compte",
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = L("Paramètres (4 situations)", "Settings (4 situations)", "Ajustes (4 situaciones)"),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -568,9 +605,18 @@ fun StudyProgramScreen(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = if (isFamily) {
-                                            "Adapté à : ${uiState.familySummaryLabel} · Partagé (${uiState.familyHousehold?.members?.size ?: 1})"
+                                            val memberCount = uiState.familyHousehold?.members?.size ?: 1
+                                            L(
+                                                "Adapté à : ${uiState.familySummaryLabel} · Partagé ($memberCount)",
+                                                "Tailored to: ${uiState.familySummaryLabel} · Shared ($memberCount)",
+                                                "Adaptado a: ${uiState.familySummaryLabel} · Compartido ($memberCount)"
+                                            )
                                         } else {
-                                            "Privé : visible uniquement par vous (non partagé à la famille)"
+                                            L(
+                                                "Privé : visible uniquement par vous (non partagé à la famille)",
+                                                "Private: visible only to you (not shared with family)",
+                                                "Privado: visible solo para ti (no compartido)"
+                                            )
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.SemiBold,
@@ -581,7 +627,7 @@ fun StudyProgramScreen(
                                 }
                                 if (isFamily) {
                                     Text(
-                                        text = "Modifier",
+                                        text = L("Modifier", "Edit", "Editar"),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
@@ -610,7 +656,7 @@ fun StudyProgramScreen(
                                         onClick = { viewModel.selectFamilyProfileView(profile) },
                                         label = {
                                             Text(
-                                                text = profile.labelFr,
+                                                text = profile.localizedLabel(appLanguage),
                                                 fontSize = 12.sp,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                             )
@@ -633,14 +679,18 @@ fun StudyProgramScreen(
                                         onClick = { viewModel.resetFamilyProfileView() },
                                         label = {
                                             Text(
-                                                text = "Foyer enregistré",
+                                                text = L("Foyer enregistré", "Saved household", "Hogar guardado"),
                                                 fontSize = 11.sp
                                             )
                                         },
                                         leadingIcon = {
                                             Icon(
                                                 imageVector = Icons.Default.Refresh,
-                                                contentDescription = "Revenir au profil enregistré du foyer",
+                                                contentDescription = L(
+                                                    "Revenir au profil enregistré du foyer",
+                                                    "Return to saved household profile",
+                                                    "Volver al perfil guardado del hogar"
+                                                ),
                                                 modifier = Modifier.size(14.dp)
                                             )
                                         },
@@ -713,7 +763,7 @@ fun StudyProgramScreen(
                                 FilterChip(
                                     selected = !showFamilyCalendarMode,
                                     onClick = { showFamilyCalendarMode = false },
-                                    label = { Text("Programme hebdo", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                                    label = { Text(L("Programme hebdo", "Weekly program", "Programa semanal"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
                                     leadingIcon = {
                                         Icon(Icons.AutoMirrored.Filled.ViewList, contentDescription = null, modifier = Modifier.size(16.dp))
                                     },
@@ -722,7 +772,7 @@ fun StudyProgramScreen(
                                 FilterChip(
                                     selected = showFamilyCalendarMode,
                                     onClick = { showFamilyCalendarMode = true },
-                                    label = { Text("Calendrier & Historique", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                                    label = { Text(L("Calendrier & Historique", "Calendar & History", "Calendario e Historial"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
                                     leadingIcon = {
                                         Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
                                     },
@@ -746,20 +796,20 @@ fun StudyProgramScreen(
                                 placeholder = {
                                     Text(
                                         text = if (isFamily && showFamilyCalendarMode) {
-                                            "Filtrer l'historique des thèmes…"
+                                            L("Filtrer l'historique des thèmes…", "Filter topic history…", "Filtrar historial de temas…")
                                         } else {
-                                            "Rechercher thème, verset, note…"
+                                            L("Rechercher thème, verset, note…", "Search topic, verse, note…", "Buscar tema, texto, nota…")
                                         },
                                         fontSize = 13.sp
                                     )
                                 },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Search, contentDescription = "Rechercher", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Search, contentDescription = L("Rechercher", "Search", "Buscar"), modifier = Modifier.size(18.dp))
                                 },
                                 trailingIcon = {
                                     if (uiState.searchQuery.isNotEmpty()) {
                                         IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                                            Icon(Icons.Default.Clear, contentDescription = "Effacer", modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Default.Clear, contentDescription = L("Effacer", "Clear", "Borrar"), modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 },
@@ -771,7 +821,7 @@ fun StudyProgramScreen(
                                 FilterChip(
                                     selected = uiState.showOnlyPending,
                                     onClick = { viewModel.toggleShowOnlyPending() },
-                                    label = { Text("À faire", fontSize = 12.sp) },
+                                    label = { Text(L("À faire", "To do", "Pendientes"), fontSize = 12.sp) },
                                     leadingIcon = if (uiState.showOnlyPending) {
                                         { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp)) }
                                     } else null
@@ -780,7 +830,7 @@ fun StudyProgramScreen(
                                 FilterChip(
                                     selected = uiState.showPastMonths,
                                     onClick = { viewModel.toggleShowPastMonths() },
-                                    label = { Text("Passés", fontSize = 12.sp) },
+                                    label = { Text(L("Passés", "Past", "Pasados"), fontSize = 12.sp) },
                                     leadingIcon = {
                                         Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(15.dp))
                                     }
@@ -826,12 +876,16 @@ fun StudyProgramScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Aucune séance ne correspond à ce filtre",
+                        text = L(
+                            "Aucune séance ne correspond à ce filtre",
+                            "No sessions match this filter",
+                            "Ninguna sesión coincide con este filtro"
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     TextButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                        Text("Réinitialiser la recherche")
+                        Text(L("Réinitialiser la recherche", "Reset search", "Restablecer búsqueda"))
                     }
                 }
             }
@@ -847,7 +901,7 @@ fun StudyProgramScreen(
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Volet principal : Programme hebdomadaire par mois
+                    // Volet principal : Semaine en cours + Programmes à venir
                     LazyColumn(
                         modifier = Modifier
                             .weight(1.32f)
@@ -856,6 +910,31 @@ fun StudyProgramScreen(
                         contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        if (uiState.searchQuery.isBlank()) {
+                            item(key = "current_week_and_ai_header") {
+                                CurrentWeekAndAiSection(
+                                    profileType = uiState.profileType,
+                                    currentWeekSession = uiState.currentWeekSession,
+                                    hasAnyAssignedUpcomingTheme = uiState.hasAnyAssignedUpcomingTheme,
+                                    isFamily = isFamily,
+                                    onOpenAiGenerator = { showAiProgramGeneratorDialog = true },
+                                    onOpenSettings = onOpenFamilySettings,
+                                    onOpenThemeEditor = { sessionForThemeEdit = it },
+                                    onToggleDone = { viewModel.toggleSessionDone(it) },
+                                    onOpenDirectUrl = { url, title ->
+                                        inAppBrowserTarget = url to title
+                                    }
+                                )
+                            }
+                            item(key = "upcoming_section_header") {
+                                UpcomingProgramsHeaderRow(
+                                    profileType = uiState.profileType,
+                                    showPastMonths = uiState.showPastMonths,
+                                    onToggleShowPast = { viewModel.toggleShowPastMonths() }
+                                )
+                            }
+                        }
+
                         items(
                             items = uiState.monthGroups,
                             key = { "${uiState.profileType}_month_${it.monthIndex}" }
@@ -868,9 +947,9 @@ fun StudyProgramScreen(
                                 isFamily = isFamily,
                                 onToggleExpand = { viewModel.toggleMonthExpanded(group.monthIndex) },
                                 onShareMonth = {
-                                    shareModalTitle = "Partager ${group.monthName}"
+                                    shareModalTitle = txt("Partager ${group.monthName}", "Share ${group.monthName}", "Compartir ${group.monthName}", appLanguage)
                                     shareModalMessage = NotesExportAndShareHelper.buildMonthSpouseShareMessage(
-                                        group.monthName, group.sessions
+                                        group.monthName, group.sessions, appLanguage
                                     )
                                 },
                                 onToggleSessionDone = { session -> viewModel.toggleSessionDone(session) },
@@ -880,25 +959,21 @@ fun StudyProgramScreen(
                                 onOpenArticlePicker = { session -> sessionForArticlePicker = session },
                                 onCopyToPersonal = { session -> viewModel.copyToPersonalStudy(session) },
                                 onShareSession = { session ->
-                                    shareModalTitle = "Partager avec mon conjoint"
-                                    shareModalMessage = NotesExportAndShareHelper.buildSpouseShareMessage(session)
+                                    shareModalTitle = txt("Partager avec mon conjoint", "Share with spouse", "Compartir con mi cónyuge", appLanguage)
+                                    shareModalMessage = NotesExportAndShareHelper.buildSpouseShareMessage(session, appLanguage)
                                 },
                                 onOpenJwOrg = { query ->
-                                    val url = JwOrgContentService.buildSearchUrl(query)
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                    }
+                                    val url = JwOrgContentService.buildSearchUrl(query, appLanguage)
+                                    inAppBrowserTarget = url to query
                                 },
                                 onOpenDirectUrl = { url ->
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                    }
+                                    inAppBrowserTarget = url to "jw.org"
                                 }
                             )
                         }
                     }
 
-                    // Volet secondaire tablette / PC : Planification quotidienne + 78 matières & Thèmes suggérés
+                    // Volet secondaire tablette / PC : Rappel + Générateur IA + Thèmes enregistrés
                     LazyColumn(
                         modifier = Modifier
                             .weight(0.88f)
@@ -907,6 +982,16 @@ fun StudyProgramScreen(
                         contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        item(key = "ai_generator_side_card") {
+                            AiGeneratorQuickCard(
+                                profileType = uiState.profileType,
+                                isFamily = isFamily,
+                                familySummaryLabel = uiState.familySummaryLabel,
+                                onOpenAiGenerator = { showAiProgramGeneratorDialog = true },
+                                onOpenSettings = onOpenFamilySettings
+                            )
+                        }
+
                         if (!isFamily) {
                             item(key = "personal_daily_reminder_card") {
                                 PersonalStudyDailyReminderCard(
@@ -915,16 +1000,6 @@ fun StudyProgramScreen(
                                     onOpenPlanner = { showPersonalDailyPlannerDialog = true }
                                 )
                             }
-                        }
-
-                        item(key = "materials_library_banner") {
-                            MaterialsLibraryShortcutCard(
-                                isFamily = isFamily,
-                                onOpenSection = { section ->
-                                    materialsLibrarySection = section
-                                    showMaterialsLibraryDialog = true
-                                }
-                            )
                         }
 
                         if (uiState.tailoredSuggestions.isNotEmpty()) {
@@ -936,17 +1011,13 @@ fun StudyProgramScreen(
                                     selectedFilter = uiState.selectedSuggestionFilter,
                                     suggestions = uiState.filteredTailoredSuggestions,
                                     verticalCards = true,
-                                    quickReloadTestTag = "quick_reload_themes_button_${uiState.profileType}",
+                                    quickReloadTestTag = "quick_ai_generate_button_${uiState.profileType}",
                                     onSelectFilter = { viewModel.setSuggestionFilter(it) },
                                     onApplyTheme = { viewModel.applySuggestedThemeToNextSession(it) },
-                                    onOpenResetReloadThemes = { showResetReloadThemesDialog = true },
-                                    onConfigureFamily = {
-                                        if (isFamily) {
-                                            onOpenFamilySettings()
-                                        } else {
-                                            materialsLibrarySection = StudyCatalogSection.PERSONAL
-                                            showMaterialsLibraryDialog = true
-                                        }
+                                    onOpenAiGenerator = { showAiProgramGeneratorDialog = true },
+                                    onConfigureFamily = onOpenFamilySettings,
+                                    onOpenInAppUrl = { url, title ->
+                                        inAppBrowserTarget = url to title
                                     }
                                 )
                             }
@@ -962,24 +1033,30 @@ fun StudyProgramScreen(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (uiState.searchQuery.isBlank()) {
+                    item(key = "current_week_and_ai_header") {
+                        CurrentWeekAndAiSection(
+                            profileType = uiState.profileType,
+                            currentWeekSession = uiState.currentWeekSession,
+                            hasAnyAssignedUpcomingTheme = uiState.hasAnyAssignedUpcomingTheme,
+                            isFamily = isFamily,
+                            onOpenAiGenerator = { showAiProgramGeneratorDialog = true },
+                            onOpenSettings = onOpenFamilySettings,
+                            onOpenThemeEditor = { sessionForThemeEdit = it },
+                            onToggleDone = { viewModel.toggleSessionDone(it) },
+                            onOpenDirectUrl = { url, title ->
+                                inAppBrowserTarget = url to title
+                            }
+                        )
+                    }
+                }
+
                 if (!isFamily && uiState.searchQuery.isBlank()) {
                     item(key = "personal_daily_reminder_card") {
                         PersonalStudyDailyReminderCard(
                             isEnabled = personalDailyConfig.enabled,
                             summaryText = personalDailySummary,
                             onOpenPlanner = { showPersonalDailyPlannerDialog = true }
-                        )
-                    }
-                }
-
-                if (uiState.searchQuery.isBlank()) {
-                    item(key = "materials_library_banner") {
-                        MaterialsLibraryShortcutCard(
-                            isFamily = isFamily,
-                            onOpenSection = { section ->
-                                materialsLibrarySection = section
-                                showMaterialsLibraryDialog = true
-                            }
                         )
                     }
                 }
@@ -993,18 +1070,24 @@ fun StudyProgramScreen(
                             selectedFilter = uiState.selectedSuggestionFilter,
                             suggestions = uiState.filteredTailoredSuggestions,
                             verticalCards = false,
-                            quickReloadTestTag = "quick_reload_themes_button_${uiState.profileType}",
+                            quickReloadTestTag = "quick_ai_generate_button_${uiState.profileType}",
                             onSelectFilter = { viewModel.setSuggestionFilter(it) },
                             onApplyTheme = { viewModel.applySuggestedThemeToNextSession(it) },
-                            onOpenResetReloadThemes = { showResetReloadThemesDialog = true },
-                            onConfigureFamily = {
-                                if (isFamily) {
-                                    onOpenFamilySettings()
-                                } else {
-                                    materialsLibrarySection = StudyCatalogSection.PERSONAL
-                                    showMaterialsLibraryDialog = true
-                                }
+                            onOpenAiGenerator = { showAiProgramGeneratorDialog = true },
+                            onConfigureFamily = onOpenFamilySettings,
+                            onOpenInAppUrl = { url, title ->
+                                inAppBrowserTarget = url to title
                             }
+                        )
+                    }
+                }
+
+                if (uiState.searchQuery.isBlank()) {
+                    item(key = "upcoming_section_header") {
+                        UpcomingProgramsHeaderRow(
+                            profileType = uiState.profileType,
+                            showPastMonths = uiState.showPastMonths,
+                            onToggleShowPast = { viewModel.toggleShowPastMonths() }
                         )
                     }
                 }
@@ -1021,9 +1104,9 @@ fun StudyProgramScreen(
                         isFamily = isFamily,
                         onToggleExpand = { viewModel.toggleMonthExpanded(group.monthIndex) },
                         onShareMonth = {
-                            shareModalTitle = "Partager ${group.monthName}"
+                            shareModalTitle = txt("Partager ${group.monthName}", "Share ${group.monthName}", "Compartir ${group.monthName}", appLanguage)
                             shareModalMessage = NotesExportAndShareHelper.buildMonthSpouseShareMessage(
-                                group.monthName, group.sessions
+                                group.monthName, group.sessions, appLanguage
                             )
                         },
                         onToggleSessionDone = { session -> viewModel.toggleSessionDone(session) },
@@ -1033,19 +1116,15 @@ fun StudyProgramScreen(
                         onOpenArticlePicker = { session -> sessionForArticlePicker = session },
                         onCopyToPersonal = { session -> viewModel.copyToPersonalStudy(session) },
                         onShareSession = { session ->
-                            shareModalTitle = "Partager avec mon conjoint"
-                            shareModalMessage = NotesExportAndShareHelper.buildSpouseShareMessage(session)
+                            shareModalTitle = txt("Partager avec mon conjoint", "Share with spouse", "Compartir con mi cónyuge", appLanguage)
+                            shareModalMessage = NotesExportAndShareHelper.buildSpouseShareMessage(session, appLanguage)
                         },
                         onOpenJwOrg = { query ->
-                            val url = JwOrgContentService.buildSearchUrl(query)
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
+                            val url = JwOrgContentService.buildSearchUrl(query, appLanguage)
+                            inAppBrowserTarget = url to query
                         },
                         onOpenDirectUrl = { url ->
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
+                            inAppBrowserTarget = url to "jw.org"
                         }
                     )
                 }
@@ -1100,37 +1179,39 @@ fun StudyProgramScreen(
         )
     }
 
-    if (showMaterialsLibraryDialog) {
-        StudyMaterialsLibraryDialog(
-            customEntries = uiState.customThemeEntries,
-            initialSection = materialsLibrarySection,
-            onDismiss = { showMaterialsLibraryDialog = false },
-            onApplyTheme = { idea ->
-                viewModel.applySuggestedThemeToNextSession(idea)
-            }
-        )
-    }
-
-    if (showResetReloadThemesDialog) {
-        ResetAndReloadThemesDialog(
+    if (showAiProgramGeneratorDialog) {
+        AiProgramGeneratorDialog(
             isFamily = isFamily,
-            initialFamilyProfileLabel = uiState.familySummaryLabel,
-            onDismiss = { showResetReloadThemesDialog = false },
-            onLoadNewThemes = { source, includePastAndCompleted, keepExistingNotes ->
-                viewModel.loadNewDifferentThemes(
-                    context = context,
-                    source = source,
-                    includePastAndCompleted = includePastAndCompleted,
-                    keepExistingNotes = keepExistingNotes
-                )
-                showResetReloadThemesDialog = false
+            familySummaryLabel = uiState.familySummaryLabel,
+            isGenerating = uiState.isGeneratingAiProgram,
+            progressText = uiState.aiGenerationProgressText,
+            progressFraction = uiState.aiGenerationProgressFraction,
+            errorMessage = uiState.aiGenerationError,
+            onOpenSettings = {
+                showAiProgramGeneratorDialog = false
+                onOpenFamilySettings()
             },
-            onResetToInitial = { includePastAndCompleted, keepExistingNotes ->
-                viewModel.resetThemesToInitial(
-                    includePastAndCompleted = includePastAndCompleted,
-                    keepExistingNotes = keepExistingNotes
+            onClearUpcoming = { keepNotes ->
+                viewModel.clearUpcomingThemes(
+                    includeCompleted = false,
+                    keepExistingNotes = keepNotes
                 )
-                showResetReloadThemesDialog = false
+                showAiProgramGeneratorDialog = false
+            },
+            onDismiss = {
+                viewModel.clearAiGenerationError()
+                showAiProgramGeneratorDialog = false
+            },
+            onGenerateProgram = { aiScope, specificNeeds, keepNotes ->
+                viewModel.generateProgramWithAi(
+                    context = context,
+                    scope = aiScope,
+                    specificNeeds = specificNeeds,
+                    keepExistingNotes = keepNotes,
+                    onFinishedSuccess = {
+                        showAiProgramGeneratorDialog = false
+                    }
+                )
             }
         )
     }
@@ -1168,6 +1249,14 @@ fun StudyProgramScreen(
                 shareModalTitle = null
                 shareModalMessage = null
             }
+        )
+    }
+
+    inAppBrowserTarget?.let { (url, title) ->
+        InAppLinkBrowserDialog(
+            url = url,
+            title = title,
+            onDismiss = { inAppBrowserTarget = null }
         )
     }
 }
@@ -1212,7 +1301,11 @@ private fun MonthProgramCard(
                 ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.ArrowDropDown else Icons.Default.ArrowRight,
-                        contentDescription = if (isExpanded) "Replier le mois" else "Déplier le mois",
+                        contentDescription = if (isExpanded) {
+                            L("Replier le mois", "Collapse month", "Contraer mes")
+                        } else {
+                            L("Déplier le mois", "Expand month", "Expandir mes")
+                        },
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(24.dp)
                     )
@@ -1230,7 +1323,7 @@ private fun MonthProgramCard(
                             color = MaterialTheme.colorScheme.primary
                         ) {
                             Text(
-                                text = "En cours",
+                                text = L("En cours", "Current", "En curso"),
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimary,
@@ -1253,7 +1346,7 @@ private fun MonthProgramCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
-                            contentDescription = "Partager le programme du mois",
+                            contentDescription = L("Partager le programme du mois", "Share monthly program", "Compartir programa del mes"),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1262,6 +1355,7 @@ private fun MonthProgramCard(
             }
 
             if (isExpanded) {
+                val appLanguage = LocalAppLanguage.current
                 Column(modifier = Modifier.fillMaxWidth()) {
                     group.sessions.forEachIndexed { idx, session ->
                         if (idx > 0) {
@@ -1280,7 +1374,9 @@ private fun MonthProgramCard(
                             onOpenArticlePicker = { onOpenArticlePicker(session) },
                             onCopyToPersonal = { onCopyToPersonal(session) },
                             onShareSession = { onShareSession(session) },
-                            onOpenJwOrg = { onOpenJwOrg(session.theme) },
+                            onOpenJwOrg = {
+                                onOpenJwOrg(StudyContentLocalization.translateTheme(session.theme, appLanguage))
+                            },
                             onOpenDirectUrl = onOpenDirectUrl
                         )
                     }
@@ -1305,6 +1401,20 @@ private fun StudySessionRow(
     onOpenJwOrg: () -> Unit,
     onOpenDirectUrl: (String) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
+    val locObjective = remember(session.objective, appLanguage) {
+        StudyContentLocalization.translateObjective(session.objective, appLanguage)
+    }
+    val locTheme = remember(session.theme, appLanguage) {
+        StudyContentLocalization.translateTheme(session.theme, appLanguage)
+    }
+    val locReferences = remember(session.references, appLanguage) {
+        StudyContentLocalization.translateReferences(session.references, appLanguage)
+    }
+    val locDate = remember(session.mondayDateIso, session.mondayDateShortFr, appLanguage) {
+        AppDateLocalization.formatShortDateFromIso(session.mondayDateIso, session.mondayDateShortFr, appLanguage)
+    }
+
     // États locaux fluides pour la saisie sans perte de curseur, synchronisés avec Room
     var articleDraft by remember(session.id, session.chosenArticle) {
         mutableStateOf(session.chosenArticle)
@@ -1336,22 +1446,24 @@ private fun StudySessionRow(
         Spacer(modifier = Modifier.width(6.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            // Badge catégorie + Titre du thème en gras (même flow que l'image)
+            // Badge catégorie + Titre du thème en gras
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.Center
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = session.objective,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                if (locObjective.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = locObjective,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
 
                 if (session.isCustomTheme) {
@@ -1360,7 +1472,7 @@ private fun StudySessionRow(
                         color = MaterialTheme.colorScheme.secondaryContainer
                     ) {
                         Text(
-                            text = "Personnalisé",
+                            text = L("Personnalisé", "Custom", "Personalizado"),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
@@ -1369,58 +1481,83 @@ private fun StudySessionRow(
                     }
                 }
 
-                Text(
-                    text = session.theme,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    textDecoration = if (session.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                    color = if (session.isCompleted) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                )
+                if (locTheme.isNotBlank()) {
+                    Text(
+                        text = locTheme,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        textDecoration = if (session.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                        color = if (session.isCompleted) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+                } else {
+                    Text(
+                        text = L("Séance libre (aucun thème)", "Unassigned week (no topic)", "Semana libre (sin tema)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontStyle = FontStyle.Italic,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Date · Références · Chercher sur jw.org (lien bleu souligné)
+            // Date · Références · Chercher sur jw.org (accessible dans l'app)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.Center
             ) {
                 val metaPrefix = buildString {
-                    append(session.mondayDateShortFr)
-                    if (session.references.isNotBlank()) {
+                    append(locDate)
+                    if (locReferences.isNotBlank()) {
                         append(" · ")
-                        append(session.references)
+                        append(locReferences)
                     }
-                    append(" · ")
+                    if (locTheme.isNotBlank()) {
+                        append(" · ")
+                    }
                 }
                 Text(
                     text = metaPrefix,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text(
-                    text = "Chercher sur jw.org",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
-                    textDecoration = TextDecoration.Underline,
-                    modifier = Modifier
-                        .clickable { onOpenJwOrg() }
-                        .testTag("jw_org_link_${session.id}")
-                )
+                if (locTheme.isNotBlank()) {
+                    Text(
+                        text = L("Ouvrir sur jw.org", "Open on jw.org", "Abrir en jw.org"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier
+                            .clickable { onOpenJwOrg() }
+                            .testTag("jw_org_link_${session.id}")
+                    )
+                }
             }
 
-            val directLinks = remember(session.id, session.theme, articleDraft, notesDraft, session.jwOrgSuggestedUrl) {
-                StudyMaterialsCatalog.findResourceLinksForSession(
+            val directLinks = remember(session.id, session.theme, articleDraft, notesDraft, session.jwOrgSuggestedUrl, appLanguage) {
+                val resolved = SessionLinksHelper.resolveSessionLinks(
                     themeTitle = session.theme,
                     chosenArticle = articleDraft,
                     notes = notesDraft,
-                    jwSuggestedUrl = session.jwOrgSuggestedUrl
+                    jwSuggestedUrl = session.jwOrgSuggestedUrl,
+                    lang = appLanguage
                 )
+                if (resolved.isNotEmpty() || session.theme.isBlank()) {
+                    resolved
+                } else {
+                    listOfNotNull(
+                        SessionLinksHelper.fallbackSearchLinkForTheme(
+                            themeTitle = session.theme,
+                            references = session.references,
+                            lang = appLanguage
+                        )
+                    )
+                }
             }
             if (directLinks.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1434,6 +1571,7 @@ private fun StudySessionRow(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .desktopPointerHover()
                                 .clickable { onOpenDirectUrl(link.url) }
                                 .testTag("session_direct_link_${session.id}_$idx")
@@ -1489,7 +1627,11 @@ private fun StudySessionRow(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Suggestion jw.org : ${session.jwOrgSuggestedTitle}",
+                            text = L(
+                                "Suggestion jw.org : ${session.jwOrgSuggestedTitle}",
+                                "jw.org suggestion: ${session.jwOrgSuggestedTitle}",
+                                "Sugerencia de jw.org: ${session.jwOrgSuggestedTitle}"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -1509,6 +1651,22 @@ private fun StudySessionRow(
             } else {
                 adaptiveInfo.widthDp >= 600
             }
+            val articlePlaceholder = L(
+                "Article choisi (titre ou lien jw.org)",
+                "Chosen article (title or jw.org link)",
+                "Artículo elegido (título o enlace jw.org)"
+            )
+            val pickCachedDesc = L(
+                "Choisir un article jw.org en cache",
+                "Choose cached jw.org article",
+                "Elegir artículo de jw.org en caché"
+            )
+            val notesPlaceholder = if (isFamily) {
+                L("Ce que nous avons appris", "What we learned", "Lo que aprendimos")
+            } else {
+                L("Ce que j'ai appris", "What I learned", "Lo que aprendí")
+            }
+
             if (sideBySideInputs) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1521,7 +1679,7 @@ private fun StudySessionRow(
                                 articleDraft = it
                                 onArticleChange(it)
                             },
-                            placeholder = "Article choisi (titre ou lien jw.org)",
+                            placeholder = articlePlaceholder,
                             singleLine = true,
                             trailingContent = {
                                 IconButton(
@@ -1532,7 +1690,7 @@ private fun StudySessionRow(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.AutoAwesome,
-                                        contentDescription = "Choisir un article jw.org en cache",
+                                        contentDescription = pickCachedDesc,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1548,7 +1706,7 @@ private fun StudySessionRow(
                                 notesDraft = it
                                 onNotesChange(it)
                             },
-                            placeholder = if (isFamily) "Ce que nous avons appris" else "Ce que j'ai appris",
+                            placeholder = notesPlaceholder,
                             singleLine = false,
                             modifier = Modifier
                                 .weight(1.25f)
@@ -1563,7 +1721,7 @@ private fun StudySessionRow(
                                 articleDraft = it
                                 onArticleChange(it)
                             },
-                            placeholder = "Article choisi (titre ou lien jw.org)",
+                            placeholder = articlePlaceholder,
                             singleLine = true,
                             trailingContent = {
                                 IconButton(
@@ -1572,7 +1730,7 @@ private fun StudySessionRow(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.AutoAwesome,
-                                        contentDescription = "Choisir un article jw.org en cache",
+                                        contentDescription = pickCachedDesc,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1589,7 +1747,7 @@ private fun StudySessionRow(
                                 notesDraft = it
                                 onNotesChange(it)
                             },
-                            placeholder = if (isFamily) "Ce que nous avons appris" else "Ce que j'ai appris",
+                            placeholder = notesPlaceholder,
                             singleLine = false,
                             modifier = Modifier.testTag("learned_notes_input_${session.id}")
                         )
@@ -1611,7 +1769,11 @@ private fun StudySessionRow(
                     modifier = Modifier.testTag("change_theme_button_${session.id}")
                 ) {
                     Text(
-                        text = "Changer le thème",
+                        text = if (session.theme.isBlank()) {
+                            L("Ajouter un thème", "Add topic", "Añadir tema")
+                        } else {
+                            L("Changer le thème", "Change topic", "Cambiar tema")
+                        },
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1626,7 +1788,7 @@ private fun StudySessionRow(
                         modifier = Modifier.testTag("copy_to_personal_button_${session.id}")
                     ) {
                         Text(
-                            text = "Vers mon étude personnelle",
+                            text = L("Vers mon étude personnelle", "To personal study", "A mi estudio personal"),
                             fontSize = 12.5.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1642,13 +1804,13 @@ private fun StudySessionRow(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Share,
-                        contentDescription = "Partager avec mon conjoint",
+                        contentDescription = L("Partager avec mon conjoint", "Share with spouse", "Compartir con mi cónyuge"),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Partager",
+                        text = L("Partager", "Share", "Compartir"),
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1752,7 +1914,11 @@ private fun PersonalStudyDailyReminderCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = if (isEnabled) "Rappel quotidien actif" else "Planifier l'étude quotidienne",
+                        text = if (isEnabled) {
+                            L("Rappel quotidien actif", "Daily reminder active", "Recordatorio diario activo")
+                        } else {
+                            L("Planifier l'étude quotidienne", "Plan daily study", "Planificar estudio diario")
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1776,7 +1942,7 @@ private fun PersonalStudyDailyReminderCard(
                     .testTag("open_personal_daily_planner_button")
             ) {
                 Text(
-                    text = if (isEnabled) "Modifier" else "Planifier",
+                    text = if (isEnabled) L("Modifier", "Edit", "Editar") else L("Planifier", "Schedule", "Planificar"),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -1785,99 +1951,366 @@ private fun PersonalStudyDailyReminderCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MaterialsLibraryShortcutCard(
+private fun CurrentWeekAndAiSection(
+    profileType: String,
+    currentWeekSession: StudySessionEntity?,
+    hasAnyAssignedUpcomingTheme: Boolean,
     isFamily: Boolean,
-    onOpenSection: (StudyCatalogSection?) -> Unit
+    onOpenAiGenerator: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenThemeEditor: (StudySessionEntity) -> Unit,
+    onToggleDone: (StudySessionEntity) -> Unit,
+    onOpenDirectUrl: (url: String, title: String) -> Unit
+) {
+    val appLanguage = LocalAppLanguage.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 1. Semaine en cours
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("current_week_spotlight_$profileType")
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primary
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Today,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = L("Semaine en cours", "Current week", "Semana actual"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                        if (currentWeekSession != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = AppDateLocalization.formatShortDateFromIso(
+                                    currentWeekSession.mondayDateIso,
+                                    currentWeekSession.mondayDateShortFr,
+                                    appLanguage
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+
+                    if (currentWeekSession != null && currentWeekSession.theme.isNotBlank()) {
+                        FilterChip(
+                            selected = currentWeekSession.isCompleted,
+                            onClick = { onToggleDone(currentWeekSession) },
+                            label = {
+                                Text(
+                                    text = if (currentWeekSession.isCompleted) {
+                                        L("Terminée", "Done", "Hecha")
+                                    } else {
+                                        L("À faire", "To do", "Pendiente")
+                                    },
+                                    fontSize = 11.sp
+                                )
+                            },
+                            leadingIcon = if (currentWeekSession.isCompleted) {
+                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                            } else null
+                        )
+                    }
+                }
+
+                if (currentWeekSession != null && currentWeekSession.theme.isNotBlank()) {
+                    val locTheme = StudyContentLocalization.translateTheme(currentWeekSession.theme, appLanguage)
+                    val locRefs = StudyContentLocalization.translateReferences(currentWeekSession.references, appLanguage)
+                    Text(
+                        text = locTheme,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (locRefs.isNotBlank()) {
+                        Text(
+                            text = locRefs,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    val spotlightLinks = remember(currentWeekSession, appLanguage) {
+                        val resolved = SessionLinksHelper.resolveSessionLinks(
+                            themeTitle = currentWeekSession.theme,
+                            chosenArticle = currentWeekSession.chosenArticle,
+                            notes = currentWeekSession.notes,
+                            jwSuggestedUrl = currentWeekSession.jwOrgSuggestedUrl,
+                            lang = appLanguage
+                        )
+                        if (resolved.isNotEmpty()) resolved
+                        else listOfNotNull(
+                            SessionLinksHelper.fallbackSearchLinkForTheme(
+                                themeTitle = currentWeekSession.theme,
+                                references = currentWeekSession.references,
+                                lang = appLanguage
+                            )
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        spotlightLinks.forEachIndexed { idx, link ->
+                            OutlinedButton(
+                                onClick = { onOpenDirectUrl(link.url, locTheme) },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("current_week_link_${profileType}_$idx")
+                            ) {
+                                Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(link.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        TextButton(
+                            onClick = { onOpenThemeEditor(currentWeekSession) },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(L("Modifier", "Edit", "Editar"), fontSize = 12.sp)
+                        }
+                    }
+                } else {
+                    Text(
+                        text = if (isFamily) {
+                            L(
+                                "Votre programme de Culte familial démarre sur cette semaine. Utilisez l'IA pour générer automatiquement la semaine, le mois ou l'année selon votre foyer.",
+                                "Your Family Worship starts on this week. Use AI to automatically generate a week, month, or full year for your household.",
+                                "Tu Adoración en familia inicia esta semana. Usa la IA para generar automáticamente la semana, el mes o el año."
+                            )
+                        } else {
+                            L(
+                                "Votre Étude individuelle démarre sur cette semaine. Générez avec l'IA la semaine, le mois ou l'année selon vos besoins.",
+                                "Your Personal Study starts on this week. Use AI to generate a week, month, or year around your goals.",
+                                "Tu Estudio personal inicia esta semana. Genera con IA la semana, el mes o el año según tus objetivos."
+                            )
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Button(
+                            onClick = onOpenAiGenerator,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("open_ai_program_generator_$profileType")
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                L("Générer avec l'IA", "Generate with AI", "Generar con IA"),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp
+                            )
+                        }
+                        if (currentWeekSession != null) {
+                            OutlinedButton(
+                                onClick = { onOpenThemeEditor(currentWeekSession) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text(L("Saisir un thème", "Enter a topic", "Escribir un tema"), fontSize = 12.5.sp)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(L("Profil", "Profile", "Perfil"), fontSize = 12.5.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Barre d'action IA rapide (toujours accessible si un programme existe déjà)
+        if (hasAnyAssignedUpcomingTheme) {
+            AiGeneratorQuickCard(
+                profileType = profileType,
+                isFamily = isFamily,
+                familySummaryLabel = "",
+                onOpenAiGenerator = onOpenAiGenerator,
+                onOpenSettings = onOpenSettings,
+                compact = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiGeneratorQuickCard(
+    profileType: String,
+    isFamily: Boolean,
+    familySummaryLabel: String,
+    onOpenAiGenerator: () -> Unit,
+    onOpenSettings: () -> Unit,
+    compact: Boolean = false
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("materials_library_shortcut_card")
+            .testTag("ai_program_hero_card_$profileType")
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        onOpenSection(if (isFamily) null else StudyCatalogSection.PERSONAL)
-                    },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.LibraryBooks,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
+                Icon(
+                    imageVector = Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = L(
+                            "Générer avec l'IA (Semaine · Mois · Année)",
+                            "Generate with AI (Week · Month · Year)",
+                            "Generar con IA (Semana · Mes · Año)"
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
+                    if (!compact) {
+                        val sub = if (isFamily && familySummaryLabel.isNotBlank()) {
+                            "$familySummaryLabel · "
+                        } else ""
                         Text(
-                            text = "Matières & Livres (${StudyMaterialsCatalog.ALL_ENTRIES.size} thèmes ①②③)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Isaïe I & II · Daniel · Recherche de Dieu · Perspicace · Index · Marche",
+                            text = sub + L(
+                                "Créez votre planning sur mesure selon vos besoins et votre profil",
+                                "Build a tailored schedule from your situation and specific needs",
+                                "Crea un programa a medida según tu perfil y necesidades"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                TextButton(
-                    onClick = { onOpenSection(if (isFamily) null else StudyCatalogSection.PERSONAL) },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.testTag("open_materials_library_button")
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
-                    Text("Explorer", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = L("Paramètres", "Settings", "Ajustes"),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Button(
+                    onClick = onOpenAiGenerator,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("quick_open_ai_generator_$profileType")
+                ) {
+                    Text(L("Générer", "Generate", "Generar"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
+        }
+    }
+}
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val quickSections = if (isFamily) {
-                    listOf(
-                        StudyCatalogSection.ISAIAH,
-                        StudyCatalogSection.DANIEL,
-                        StudyCatalogSection.RELIGIONS,
-                        StudyCatalogSection.INSIGHT_INDEX,
-                        StudyCatalogSection.COUPLE,
-                        StudyCatalogSection.CHILDREN,
-                        StudyCatalogSection.TEENS,
-                        StudyCatalogSection.DIFFICULTIES
-                    )
+@Composable
+private fun UpcomingProgramsHeaderRow(
+    profileType: String,
+    showPastMonths: Boolean,
+    onToggleShowPast: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp, vertical = 2.dp)
+            .testTag("upcoming_programs_header_$profileType"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (showPastMonths) {
+                L("Toutes les semaines (passées et à venir)", "All weeks (past & upcoming)", "Todas las semanas (pasadas y próximas)")
+            } else {
+                L("Programmes à venir (dès cette semaine)", "Upcoming programs (from this week)", "Programas próximos (desde esta semana)")
+            },
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        TextButton(
+            onClick = onToggleShowPast,
+            modifier = Modifier.minimumInteractiveComponentSize()
+        ) {
+            Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = if (showPastMonths) {
+                    L("À venir seul.", "Upcoming only", "Solo próximos")
                 } else {
-                    listOf(
-                        StudyCatalogSection.ISAIAH,
-                        StudyCatalogSection.DANIEL,
-                        StudyCatalogSection.RELIGIONS,
-                        StudyCatalogSection.INSIGHT_INDEX,
-                        StudyCatalogSection.PERSONAL,
-                        StudyCatalogSection.DIFFICULTIES,
-                        StudyCatalogSection.COUPLE
-                    )
-                }
-                items(quickSections, key = { it.name }) { section ->
-                    val count = remember(section) { StudyMaterialsCatalog.countBySection(section) }
-                    FilterChip(
-                        selected = false,
-                        onClick = { onOpenSection(section) },
-                        label = { Text("${section.shortLabel} ($count)", fontSize = 11.sp) }
-                    )
-                }
-            }
+                    L("Voir passés", "Show past", "Ver pasados")
+                },
+                fontSize = 11.5.sp
+            )
         }
     }
 }
@@ -1891,12 +2324,14 @@ private fun TailoredFamilySuggestionsCard(
     selectedFilter: String?,
     suggestions: List<StudyThemeIdea>,
     verticalCards: Boolean = false,
-    quickReloadTestTag: String = "quick_reload_themes_button",
+    quickReloadTestTag: String = "quick_ai_generate_button",
     onSelectFilter: (String?) -> Unit,
     onApplyTheme: (StudyThemeIdea) -> Unit,
-    onOpenResetReloadThemes: () -> Unit = {},
-    onConfigureFamily: () -> Unit
+    onOpenAiGenerator: () -> Unit = {},
+    onConfigureFamily: () -> Unit,
+    onOpenInAppUrl: (url: String, title: String) -> Unit = { _, _ -> }
 ) {
+    val appLanguage = LocalAppLanguage.current
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
@@ -1930,23 +2365,20 @@ private fun TailoredFamilySuggestionsCard(
                     Column {
                         Text(
                             text = if (isFamily) {
-                                "Idées de thèmes variés • $familySummaryLabel"
+                                L(
+                                    "Thèmes enregistrés • $familySummaryLabel",
+                                    "Saved topics • $familySummaryLabel",
+                                    "Temas guardados • $familySummaryLabel"
+                                )
                             } else {
-                                "Modules d'étude • Marche, Foi, Royaume, Versets"
+                                L(
+                                    "Mes thèmes enregistrés",
+                                    "My saved topics",
+                                    "Mis temas guardados"
+                                )
                             },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (isFamily) {
-                                "Thèmes bibliques, plans ①②③ et idées adaptées au foyer"
-                            } else {
-                                "Parcours structurés ① Lire · ② Examiner · ③ Appliquer"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1960,7 +2392,7 @@ private fun TailoredFamilySuggestionsCard(
                         .testTag("configure_family_profile_link")
                 ) {
                     Text(
-                        text = if (isFamily) "Configurer" else "Tout voir",
+                        text = L("Paramètres", "Settings", "Ajustes"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
@@ -1973,7 +2405,7 @@ private fun TailoredFamilySuggestionsCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 OutlinedButton(
-                    onClick = onOpenResetReloadThemes,
+                    onClick = onOpenAiGenerator,
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier
@@ -1981,13 +2413,13 @@ private fun TailoredFamilySuggestionsCard(
                         .testTag(quickReloadTestTag)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Autorenew,
-                        contentDescription = "Charger de nouveaux thèmes ou réinitialiser",
+                        imageVector = Icons.Default.AutoAwesome,
+                        contentDescription = null,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Nouveaux thèmes / Réinitialiser",
+                        text = L("Générer avec l'IA", "Generate with AI", "Generar con IA"),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
@@ -2003,7 +2435,7 @@ private fun TailoredFamilySuggestionsCard(
                         FilterChip(
                             selected = selectedFilter == null,
                             onClick = { onSelectFilter(null) },
-                            label = { Text("Tous (variés)", fontSize = 11.sp) },
+                            label = { Text(L("Tous", "All", "Todos"), fontSize = 11.sp) },
                             modifier = Modifier.desktopPointerHover()
                         )
                     }
@@ -2011,7 +2443,12 @@ private fun TailoredFamilySuggestionsCard(
                         FilterChip(
                             selected = selectedFilter == category,
                             onClick = { onSelectFilter(category) },
-                            label = { Text(category, fontSize = 11.sp) },
+                            label = {
+                                Text(
+                                    StudyContentLocalization.translateCategoryLabel(category, appLanguage),
+                                    fontSize = 11.sp
+                                )
+                            },
                             modifier = Modifier.desktopPointerHover()
                         )
                     }
@@ -2024,6 +2461,7 @@ private fun TailoredFamilySuggestionsCard(
                         SuggestedThemeIdeaCard(
                             idea = idea,
                             onApplyTheme = { onApplyTheme(idea) },
+                            onOpenUrl = onOpenInAppUrl,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -2036,6 +2474,7 @@ private fun TailoredFamilySuggestionsCard(
                         SuggestedThemeIdeaCard(
                             idea = idea,
                             onApplyTheme = { onApplyTheme(idea) },
+                            onOpenUrl = onOpenInAppUrl,
                             modifier = Modifier.width(245.dp)
                         )
                     }
@@ -2049,9 +2488,16 @@ private fun TailoredFamilySuggestionsCard(
 private fun SuggestedThemeIdeaCard(
     idea: StudyThemeIdea,
     onApplyTheme: () -> Unit,
+    onOpenUrl: (url: String, title: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
+    val locCategory = remember(idea, appLanguage) { idea.localizedCategory(appLanguage) }
+    val locTitle = remember(idea, appLanguage) { idea.localizedTitle(appLanguage) }
+    val locRefs = remember(idea, appLanguage) { idea.localizedReferences(appLanguage) }
+    val locPlan = remember(idea, appLanguage) { idea.localizedStudyPlan(appLanguage) }
+    val locUrl = remember(idea, appLanguage) { idea.localizedSourceUrl(appLanguage) }
+
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -2067,7 +2513,7 @@ private fun SuggestedThemeIdeaCard(
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Text(
-                    text = idea.category,
+                    text = locCategory,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2075,48 +2521,49 @@ private fun SuggestedThemeIdeaCard(
                 )
             }
             Text(
-                text = idea.title,
+                text = locTitle,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = idea.references,
+                text = locRefs,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (idea.studyPlan.isNotBlank()) {
+            if (locPlan.isNotBlank()) {
                 Text(
-                    text = idea.studyPlan,
+                    text = locPlan,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (idea.sourceUrl.isNotBlank()) {
+            if (locUrl.isNotBlank()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .desktopPointerHover()
-                        .clickable {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(idea.sourceUrl)))
-                            }
-                        }
+                        .clickable { onOpenUrl(locUrl, locTitle) }
                 ) {
                     Icon(
                         imageVector = Icons.Default.OpenInBrowser,
-                        contentDescription = "Ouvrir la matière",
+                        contentDescription = L("Ouvrir dans l'app", "Open in app", "Abrir en la app"),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(13.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Accéder directement à la matière",
+                        text = L(
+                            "Lire dans l'application",
+                            "Read in app",
+                            "Leer en la app"
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -2134,7 +2581,10 @@ private fun SuggestedThemeIdeaCard(
                     .desktopPointerHover()
                     .testTag("apply_tailored_theme_${idea.title.hashCode()}")
             ) {
-                Text("Appliquer à la prochaine séance", fontSize = 11.sp)
+                Text(
+                    L("Appliquer à la prochaine séance", "Apply to next session", "Aplicar a la próxima sesión"),
+                    fontSize = 11.sp
+                )
             }
         }
     }

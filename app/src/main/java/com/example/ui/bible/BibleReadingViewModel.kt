@@ -19,6 +19,10 @@ import com.example.data.local.ThemeMaterialProgressDao
 import com.example.data.local.ThemeMaterialProgressEntity
 import com.example.data.repository.BibleReadingRepository
 import com.example.data.repository.StudyProgramRepository
+import com.example.i18n.AppLanguage
+import com.example.i18n.BibleLocalization
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,7 +57,9 @@ data class BibleReadingItem(
     val portionKey: String = "${entity.id}_1_1",
     val partIndex: Int = 1,
     val totalPartsForEntity: Int = 1,
-    val isCompletedForPlan: Boolean = entity.isCompleted
+    val isCompletedForPlan: Boolean = entity.isCompleted,
+    val canonicalBook: String = entity.book,
+    val canonicalChapters: String = displayChapters
 )
 
 data class SectionStat(
@@ -153,9 +159,10 @@ class BibleReadingViewModel(
             FilterBundle(q, sec, pend, notes, _planConfig.value, _isPlanConfigSaved.value)
         },
         _planConfig,
-        _isPlanConfigSaved
-    ) { base, plan, saved ->
-        base.copy(planConfig = plan, isPlanConfigSaved = saved)
+        _isPlanConfigSaved,
+        LanguagePreferences.languageFlow
+    ) { base, plan, saved, lang ->
+        base.copy(planConfig = plan, isPlanConfigSaved = saved, language = lang)
     }
 
     private val studyNotesFlow = if (studyRepository != null) {
@@ -190,9 +197,20 @@ class BibleReadingViewModel(
         calendarAndThemeNotesFlow
     ) { allEntities, filters, (famNotes, persNotes), (sliceKeys, chapterKeys), (calendarNotes, themeNotes, readMaterials) ->
         withContext(Dispatchers.Default) {
-        val dateFormat = SimpleDateFormat("EEE d MMM yyyy", Locale.FRENCH)
+        val lang = filters.language
+        val dateFormatPattern = when (lang) {
+            AppLanguage.FRENCH -> "EEE d MMM yyyy"
+            AppLanguage.ENGLISH -> "EEE, MMM d, yyyy"
+            AppLanguage.SPANISH -> "EEE d MMM yyyy"
+        }
+        val fullDateFormatPattern = when (lang) {
+            AppLanguage.FRENCH -> "d MMMM yyyy"
+            AppLanguage.ENGLISH -> "MMMM d, yyyy"
+            AppLanguage.SPANISH -> "d 'de' MMMM 'de' yyyy"
+        }
+        val dateFormat = SimpleDateFormat(dateFormatPattern, lang.locale)
         val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val fullDateFormat = SimpleDateFormat("d MMMM yyyy", Locale.FRENCH)
+        val fullDateFormat = SimpleDateFormat(fullDateFormatPattern, lang.locale)
 
         val activePlan = filters.planConfig
         val effectiveStartMillis = startDateMillis ?: activePlan.startDateMillis
@@ -245,7 +263,7 @@ class BibleReadingViewModel(
             val p = if (total > 0) (done * 100) / total else 0
             SectionStat(
                 id = secId,
-                name = triple.first,
+                name = BibleLocalization.translateSection(triple.first, lang),
                 colorHex = triple.second,
                 completed = done,
                 total = total,
@@ -255,6 +273,7 @@ class BibleReadingViewModel(
 
         var missedCount = 0
         val readingCal = Calendar.getInstance()
+        val todayWord = txt("Aujourd'hui", "Today", "Hoy", lang)
         val enriched = scheduledList.map { scheduled ->
             val entity = scheduled.entity
             readingCal.timeInMillis = startTime
@@ -278,18 +297,20 @@ class BibleReadingViewModel(
             BibleReadingItem(
                 entity = entity,
                 scheduledDateIso = readingIso,
-                scheduledDateStr = if (isToday) "Aujourd'hui ($dateLabel)" else dateLabel,
+                scheduledDateStr = if (isToday) "$todayWord ($dateLabel)" else dateLabel,
                 isToday = isToday,
                 isPast = isPast,
                 dayStatus = status,
                 planPosition = scheduled.planPosition,
-                themeGroupLabel = scheduled.themeGroupLabel,
-                displayBook = scheduled.displayBook,
-                displayChapters = scheduled.displayChapters,
+                themeGroupLabel = scheduled.localizedThemeGroupLabel(lang),
+                displayBook = scheduled.localizedDisplayBook(lang),
+                displayChapters = scheduled.localizedDisplayChapters(lang),
                 portionKey = scheduled.portionKey,
                 partIndex = scheduled.partIndex,
                 totalPartsForEntity = scheduled.totalPartsForEntity,
-                isCompletedForPlan = isDoneForPlan
+                isCompletedForPlan = isDoneForPlan,
+                canonicalBook = scheduled.displayBook,
+                canonicalChapters = scheduled.displayChapters
             )
         }
 
@@ -311,9 +332,13 @@ class BibleReadingViewModel(
         val calendarNotesMap = calendarNotes.associateBy { it.noteKey }
 
         val filtered = enriched.filter { item ->
-            val itemChapterNotes = BibleCalendarHelper.extractChapters(item.displayBook, item.displayChapters)
-                .mapNotNull { calendarNotesMap[BibleCalendarNoteEntity.chapterKey(it.fullLabel)] }
+            val itemChapterNotes = BibleCalendarHelper.extractChapters(
+                item.canonicalBook,
+                item.canonicalChapters,
+                lang
+            ).mapNotNull { calendarNotesMap[BibleCalendarNoteEntity.chapterKey(it.storageFullLabel)] }
             val dateNote = calendarNotesMap[BibleCalendarNoteEntity.dateKey(item.scheduledDateIso)]
+            val localizedSection = BibleLocalization.translateSection(item.entity.sectionName, lang)
 
             val matchesQuery = filters.query.isBlank() ||
                 item.displayBook.contains(filters.query, ignoreCase = true) ||
@@ -321,6 +346,7 @@ class BibleReadingViewModel(
                 item.entity.book.contains(filters.query, ignoreCase = true) ||
                 item.entity.chapters.contains(filters.query, ignoreCase = true) ||
                 item.entity.sectionName.contains(filters.query, ignoreCase = true) ||
+                localizedSection.contains(filters.query, ignoreCase = true) ||
                 item.themeGroupLabel.contains(filters.query, ignoreCase = true) ||
                 (item.entity.notes?.contains(filters.query, ignoreCase = true) == true) ||
                 itemChapterNotes.any { it.content.contains(filters.query, ignoreCase = true) } ||
@@ -499,7 +525,7 @@ class BibleReadingViewModel(
     fun toggleChapterCompleted(item: BibleReadingItem, chapterKeySuffix: String) {
         progressModifiedLocally = true
         viewModelScope.launch {
-            val chapters = BibleCalendarHelper.extractChapters(item.displayBook, item.displayChapters)
+            val chapters = BibleCalendarHelper.extractChapters(item.canonicalBook, item.canonicalChapters)
             if (chapters.size <= 1) {
                 val updatedSlices = _completedSliceKeys.value.toMutableSet()
                 val updatedChapters = _completedChapterKeys.value.toMutableSet()
@@ -660,7 +686,8 @@ class BibleReadingViewModel(
         val pendingOnly: Boolean,
         val notesOnly: Boolean,
         val planConfig: BiblePlanConfig,
-        val isPlanConfigSaved: Boolean = false
+        val isPlanConfigSaved: Boolean = false,
+        val language: AppLanguage = AppLanguage.FRENCH
     )
 
     companion object {

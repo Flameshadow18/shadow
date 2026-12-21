@@ -71,6 +71,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.i18n.AppDateLocalization
+import com.example.i18n.AppLanguage
+import com.example.i18n.L
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.txt
 import com.example.reminder.BibleReminderManager
 import com.example.reminder.StudyNotificationManager
 import com.example.reminder.StudyReminderConfig
@@ -80,23 +85,52 @@ import com.example.ui.adaptive.desktopPointerHover
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
-private val WEEK_DAYS_FR = listOf(
-    Calendar.MONDAY to "L",
-    Calendar.TUESDAY to "M",
-    Calendar.WEDNESDAY to "M",
-    Calendar.THURSDAY to "J",
-    Calendar.FRIDAY to "V",
-    Calendar.SATURDAY to "S",
-    Calendar.SUNDAY to "D"
+private val WEEK_DAYS_ORDER = listOf(
+    Calendar.MONDAY,
+    Calendar.TUESDAY,
+    Calendar.WEDNESDAY,
+    Calendar.THURSDAY,
+    Calendar.FRIDAY,
+    Calendar.SATURDAY,
+    Calendar.SUNDAY
 )
 
-private val PERSONAL_STUDY_PRESETS = listOf(
-    Triple(7, 0, "Matin · 07h00"),
-    Triple(12, 30, "Midi · 12h30"),
-    Triple(18, 0, "Soir · 18h00"),
-    Triple(20, 30, "Nuit · 20h30")
+private fun weekdayLetter(calDay: Int, lang: AppLanguage): String = when (lang) {
+    AppLanguage.FRENCH -> when (calDay) {
+        Calendar.MONDAY -> "L"
+        Calendar.TUESDAY -> "M"
+        Calendar.WEDNESDAY -> "M"
+        Calendar.THURSDAY -> "J"
+        Calendar.FRIDAY -> "V"
+        Calendar.SATURDAY -> "S"
+        else -> "D"
+    }
+    AppLanguage.ENGLISH -> when (calDay) {
+        Calendar.MONDAY -> "M"
+        Calendar.TUESDAY -> "T"
+        Calendar.WEDNESDAY -> "W"
+        Calendar.THURSDAY -> "T"
+        Calendar.FRIDAY -> "F"
+        Calendar.SATURDAY -> "S"
+        else -> "S"
+    }
+    AppLanguage.SPANISH -> when (calDay) {
+        Calendar.MONDAY -> "L"
+        Calendar.TUESDAY -> "M"
+        Calendar.WEDNESDAY -> "X"
+        Calendar.THURSDAY -> "J"
+        Calendar.FRIDAY -> "V"
+        Calendar.SATURDAY -> "S"
+        else -> "D"
+    }
+}
+
+private fun personalStudyPresets(lang: AppLanguage): List<Triple<Int, Int, String>> = listOf(
+    Triple(7, 0, txt("Matin · 07h00", "Morning · 07:00", "Mañana · 07:00", lang)),
+    Triple(12, 30, txt("Midi · 12h30", "Noon · 12:30", "Mediodía · 12:30", lang)),
+    Triple(18, 0, txt("Soir · 18h00", "Evening · 18:00", "Tarde · 18:00", lang)),
+    Triple(20, 30, txt("Nuit · 20h30", "Night · 20:30", "Noche · 20:30", lang))
 )
 
 private val PERSONAL_DURATION_OPTIONS = listOf(15, 20, 30, 45, 60)
@@ -111,6 +145,7 @@ fun PersonalStudyDailyPlannerDialog(
     if (!isOpen) return
 
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val studyManager = remember { StudyNotificationManager(context) }
     var config by remember {
         mutableStateOf(studyManager.getConfig(StudyReminderType.PERSONAL_STUDY))
@@ -141,7 +176,12 @@ fun PersonalStudyDailyPlannerDialog(
         } else {
             Toast.makeText(
                 context,
-                "Autorisez les notifications Android pour recevoir votre rappel quotidien.",
+                txt(
+                    "Autorisez les notifications Android pour recevoir votre rappel quotidien.",
+                    "Allow Android notifications to receive your daily reminder.",
+                    "Permite las notificaciones de Android para recibir tu recordatorio diario.",
+                    appLanguage
+                ),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -157,13 +197,24 @@ fun PersonalStudyDailyPlannerDialog(
         }
     }
 
-    val nextTriggerFormatted = remember(config) {
+    val nextTriggerFormatted = remember(config, appLanguage) {
         if (!config.enabled) {
-            "Rappel désactivé"
+            txt("Rappel désactivé", "Reminder disabled", "Recordatorio desactivado", appLanguage)
         } else {
             val nextMillis = studyManager.computeNextTriggerMillis(config)
-            val fmt = SimpleDateFormat("EEEE d MMM 'à' HH'h'mm", Locale.FRENCH)
-            "Prochain rappel : ${fmt.format(Date(nextTriggerFormattedMillisSafe(nextMillis)))}"
+            val pattern = when (appLanguage) {
+                AppLanguage.FRENCH -> "EEEE d MMM 'à' HH'h'mm"
+                AppLanguage.ENGLISH -> "EEEE, MMM d 'at' HH:mm"
+                AppLanguage.SPANISH -> "EEEE d MMM 'a las' HH:mm"
+            }
+            val fmt = SimpleDateFormat(pattern, appLanguage.locale)
+            val formattedDate = fmt.format(Date(nextTriggerFormattedMillisSafe(nextMillis)))
+            txt(
+                "Prochain rappel : $formattedDate",
+                "Next reminder: $formattedDate",
+                "Próximo recordatorio: $formattedDate",
+                appLanguage
+            )
         }
     }
 
@@ -183,12 +234,16 @@ fun PersonalStudyDailyPlannerDialog(
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "Planifier l'étude quotidienne",
+                    text = L("Planifier l'étude quotidienne", "Schedule Daily Study", "Planificar estudio diario"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Définissez un rendez-vous quotidien régulier pour votre étude personnelle",
+                    text = L(
+                        "Définissez un rendez-vous quotidien régulier pour votre étude personnelle",
+                        "Set a regular daily appointment for your personal study",
+                        "Define una cita diaria regular para tu estudio personal"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -222,7 +277,7 @@ fun PersonalStudyDailyPlannerDialog(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Rappel quotidien d'étude",
+                                text = L("Rappel quotidien d'étude", "Daily study reminder", "Recordatorio diario de estudio"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -250,7 +305,7 @@ fun PersonalStudyDailyPlannerDialog(
 
                 // 1. Fréquence (Tous les jours / Lun-Ven / Jours choisis)
                 Text(
-                    text = "1. Fréquence",
+                    text = L("1. Fréquence", "1. Frequency", "1. Frecuencia"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -274,7 +329,7 @@ fun PersonalStudyDailyPlannerDialog(
                                 }
                                 config = config.copy(frequency = freq, daysOfWeek = updatedDays)
                             },
-                            label = { Text(freq.labelFr, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                            label = { Text(freq.localizedLabel(appLanguage), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
                             modifier = Modifier
                                 .desktopPointerHover()
                                 .testTag(tag)
@@ -287,7 +342,8 @@ fun PersonalStudyDailyPlannerDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        WEEK_DAYS_FR.forEach { (calDay, letter) ->
+                        WEEK_DAYS_ORDER.forEach { calDay ->
+                            val letter = weekdayLetter(calDay, appLanguage)
                             val active = config.daysOfWeek.contains(calDay)
                             Surface(
                                 shape = CircleShape,
@@ -328,7 +384,7 @@ fun PersonalStudyDailyPlannerDialog(
 
                 // 2. Heure quotidienne + raccourcis
                 Text(
-                    text = "2. Heure de la session quotidienne",
+                    text = L("2. Heure de la session quotidienne", "2. Daily session time", "2. Hora de la sesión diaria"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -382,12 +438,12 @@ fun PersonalStudyDailyPlannerDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.AccessTime,
-                                contentDescription = "Définir l'heure exacte",
+                                contentDescription = L("Définir l'heure exacte", "Set exact time", "Fijar hora exacta"),
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = String.format("%02dh%02d", config.hour, config.minute),
+                                text = BibleReminderManager.formatTime(config.hour, config.minute, appLanguage),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onPrimary,
@@ -429,7 +485,7 @@ fun PersonalStudyDailyPlannerDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    PERSONAL_STUDY_PRESETS.forEach { (h, m, label) ->
+                    personalStudyPresets(appLanguage).forEach { (h, m, label) ->
                         FilterChip(
                             selected = config.hour == h && config.minute == m,
                             onClick = { config = config.copy(hour = h, minute = m) },
@@ -443,7 +499,7 @@ fun PersonalStudyDailyPlannerDialog(
 
                 // 3. Durée quotidienne cible & Thème / Objectif optionnel
                 Text(
-                    text = "3. Durée cible & Objectif",
+                    text = L("3. Durée cible & Objectif", "3. Target Duration & Goal", "3. Duración objetivo y Meta"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -466,8 +522,17 @@ fun PersonalStudyDailyPlannerDialog(
                 OutlinedTextField(
                     value = config.focusTopic,
                     onValueChange = { config = config.copy(focusTopic = it) },
-                    label = { Text("Focus ou thème personnel (optionnel)") },
-                    placeholder = { Text("Ex : Préparer l'assemblée, qualités de Jéhovah…", fontSize = 12.sp) },
+                    label = { Text(L("Focus ou thème personnel (optionnel)", "Personal focus or topic (optional)", "Enfoque o tema personal (opcional)")) },
+                    placeholder = {
+                        Text(
+                            L(
+                                "Ex : Préparer l'assemblée, qualités de Jéhovah…",
+                                "E.g.: Meeting preparation, Jehovah's qualities…",
+                                "Ej.: Preparar la reunión, cualidades de Jehová…"
+                            ),
+                            fontSize = 12.sp
+                        )
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
@@ -477,7 +542,7 @@ fun PersonalStudyDailyPlannerDialog(
 
                 // 4. Anticipation du rappel
                 Text(
-                    text = "4. Avertir avant le créneau :",
+                    text = L("4. Avertir avant le créneau :", "4. Notify before session:", "4. Avisar antes de la sesión:"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -487,10 +552,10 @@ fun PersonalStudyDailyPlannerDialog(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     listOf(
-                        0 to "À l'heure",
-                        15 to "15 min avant",
-                        30 to "30 min avant",
-                        60 to "1 h avant"
+                        0 to L("À l'heure", "At exact time", "A la hora exacta"),
+                        15 to L("15 min avant", "15 min before", "15 min antes"),
+                        30 to L("30 min avant", "30 min before", "30 min antes"),
+                        60 to L("1 h avant", "1 hr before", "1 h antes")
                     ).forEach { (lead, label) ->
                         FilterChip(
                             selected = config.leadMinutes == lead,
@@ -510,7 +575,11 @@ fun PersonalStudyDailyPlannerDialog(
                             ensurePermissionThen {
                                 studyManager.saveAndSchedule(StudyReminderType.PERSONAL_STUDY, config)
                                 studyManager.sendTestNotificationNow(StudyReminderType.PERSONAL_STUDY)
-                                Toast.makeText(context, "Notification d'étude envoyée !", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    txt("Notification d'étude envoyée !", "Study notification sent!", "¡Notificación de estudio enviada!", appLanguage),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -522,7 +591,7 @@ fun PersonalStudyDailyPlannerDialog(
                     ) {
                         Icon(Icons.Default.Alarm, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Tester", fontSize = 12.sp)
+                        Text(L("Tester", "Test", "Probar"), fontSize = 12.sp)
                     }
 
                     if (onOpenAllReminders != null) {
@@ -538,7 +607,10 @@ fun PersonalStudyDailyPlannerDialog(
                                 .desktopPointerHover()
                                 .testTag("personal_daily_all_reminders_button")
                         ) {
-                            Text("Tous les rappels (Culte, Bible…)", fontSize = 11.sp)
+                            Text(
+                                L("Tous les rappels (Culte, Bible…)", "All reminders (Worship, Bible…)", "Todos los recordatorios (Familia, Biblia…)"),
+                                fontSize = 11.sp
+                            )
                         }
                     }
                 }
@@ -550,12 +622,20 @@ fun PersonalStudyDailyPlannerDialog(
                     if (config.enabled) {
                         ensurePermissionThen {
                             studyManager.saveAndSchedule(StudyReminderType.PERSONAL_STUDY, config)
-                            Toast.makeText(context, "Rappel quotidien d'étude enregistré.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                txt("Rappel quotidien d'étude enregistré.", "Daily study reminder saved.", "Recordatorio diario de estudio guardado.", appLanguage),
+                                Toast.LENGTH_SHORT
+                            ).show()
                             onClose()
                         }
                     } else {
                         studyManager.saveAndSchedule(StudyReminderType.PERSONAL_STUDY, config)
-                        Toast.makeText(context, "Rappel quotidien mis à jour.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            txt("Rappel quotidien mis à jour.", "Daily reminder updated.", "Recordatorio diario actualizado.", appLanguage),
+                            Toast.LENGTH_SHORT
+                        ).show()
                         onClose()
                     }
                 },
@@ -563,19 +643,19 @@ fun PersonalStudyDailyPlannerDialog(
                     .desktopPointerHover()
                     .testTag("personal_daily_save_button")
             ) {
-                Text("Enregistrer")
+                Text(L("Enregistrer", "Save", "Guardar"))
             }
         },
         dismissButton = {
             TextButton(onClick = onClose) {
-                Text("Fermer")
+                Text(L("Fermer", "Close", "Cerrar"))
             }
         }
     )
 
     if (showExactTimePicker) {
         StudyReminderTimePickerModal(
-            title = "Heure exacte d'étude quotidienne",
+            title = L("Heure exacte d'étude quotidienne", "Exact daily study time", "Hora exacta de estudio diario"),
             initialHour = config.hour,
             initialMinute = config.minute,
             onDismiss = { showExactTimePicker = false },
@@ -600,6 +680,7 @@ fun StudyRemindersCenterDialog(
     if (!isOpen) return
 
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val studyManager = remember { StudyNotificationManager(context) }
     val bibleManager = remember { BibleReminderManager(context) }
 
@@ -637,7 +718,12 @@ fun StudyRemindersCenterDialog(
         } else {
             Toast.makeText(
                 context,
-                "Autorisez les notifications Android pour recevoir vos rappels d'étude.",
+                txt(
+                    "Autorisez les notifications Android pour recevoir vos rappels d'étude.",
+                    "Allow Android notifications to receive your study reminders.",
+                    "Permite las notificaciones de Android para recibir tus recordatorios de estudio.",
+                    appLanguage
+                ),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -670,12 +756,16 @@ fun StudyRemindersCenterDialog(
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "Notifications locales",
+                    text = L("Notifications locales", "Local Notifications", "Notificaciones locales"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Rappels pour votre Culte familial, Étude et Bible",
+                    text = L(
+                        "Rappels pour votre Culte familial, Étude et Bible",
+                        "Reminders for Family Worship, Study, and Bible",
+                        "Recordatorios para Adoración en Familia, Estudio y Biblia"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -691,8 +781,12 @@ fun StudyRemindersCenterDialog(
             ) {
                 // 1. Rendez-vous Culte familial
                 StudyReminderScheduleCard(
-                    title = "Culte familial",
-                    subtitle = "Rendez-vous hebdomadaire du foyer",
+                    title = L("Culte familial", "Family Worship", "Adoración en familia"),
+                    subtitle = L(
+                        "Rendez-vous hebdomadaire du foyer",
+                        "Weekly household appointment",
+                        "Cita semanal del hogar"
+                    ),
                     icon = Icons.Default.FamilyRestroom,
                     highlighted = initialFocusType == StudyReminderType.FAMILY_WORSHIP,
                     config = familyCfg,
@@ -729,15 +823,28 @@ fun StudyRemindersCenterDialog(
                         ensurePermissionThen {
                             studyManager.saveAndSchedule(StudyReminderType.FAMILY_WORSHIP, familyCfg)
                             studyManager.sendTestNotificationNow(StudyReminderType.FAMILY_WORSHIP)
-                            Toast.makeText(context, "Notification Culte familial envoyée !", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                txt(
+                                    "Notification Culte familial envoyée !",
+                                    "Family Worship notification sent!",
+                                    "¡Notificación de Adoración en Familia enviada!",
+                                    appLanguage
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 )
 
                 // 2. Session d'Étude individuelle (quotidienne ou jours choisis)
                 StudyReminderScheduleCard(
-                    title = "Étude biblique individuelle",
-                    subtitle = "Rappel quotidien ou selon vos jours d'étude",
+                    title = L("Étude biblique individuelle", "Personal Bible Study", "Estudio bíblico personal"),
+                    subtitle = L(
+                        "Rappel quotidien ou selon vos jours d'étude",
+                        "Daily reminder or on selected study days",
+                        "Recordatorio diario o según tus días de estudio"
+                    ),
                     icon = Icons.Default.Person,
                     highlighted = initialFocusType == StudyReminderType.PERSONAL_STUDY,
                     config = personalCfg,
@@ -779,7 +886,16 @@ fun StudyRemindersCenterDialog(
                         ensurePermissionThen {
                             studyManager.saveAndSchedule(StudyReminderType.PERSONAL_STUDY, personalCfg)
                             studyManager.sendTestNotificationNow(StudyReminderType.PERSONAL_STUDY)
-                            Toast.makeText(context, "Notification Étude individuelle envoyée !", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                txt(
+                                    "Notification Étude individuelle envoyée !",
+                                    "Personal Study notification sent!",
+                                    "¡Notificación de Estudio Personal enviada!",
+                                    appLanguage
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 )
@@ -810,12 +926,16 @@ fun StudyRemindersCenterDialog(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
                                     Text(
-                                        text = "Lecture biblique quotidienne",
+                                        text = L("Lecture biblique quotidienne", "Daily Bible Reading", "Lectura bíblica diaria"),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Rappels 1 h et 30 min avant l'heure choisie",
+                                        text = L(
+                                            "Rappels 1 h et 30 min avant l'heure choisie",
+                                            "Reminders 1 hr and 30 min before chosen time",
+                                            "Recordatorios 1 h y 30 min antes de la hora"
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -847,7 +967,7 @@ fun StudyRemindersCenterDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Heure de lecture :", style = MaterialTheme.typography.bodySmall)
+                                Text(L("Heure de lecture :", "Reading time:", "Hora de lectura:"), style = MaterialTheme.typography.bodySmall)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
                                         onClick = {
@@ -867,7 +987,7 @@ fun StudyRemindersCenterDialog(
                                             .testTag("center_bible_time_picker_button")
                                     ) {
                                         Text(
-                                            text = BibleReminderManager.formatTimeFr(bibleHour, bibleMinute),
+                                            text = BibleReminderManager.formatTime(bibleHour, bibleMinute, appLanguage),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onPrimary,
@@ -896,7 +1016,7 @@ fun StudyRemindersCenterDialog(
                                     onClick = { bibleRemindAtTime = !bibleRemindAtTime },
                                     label = {
                                         Text(
-                                            "À l'heure (${BibleReminderManager.formatTimeFr(bibleHour, bibleMinute)})",
+                                            "${L("À l'heure", "On time", "A la hora")} (${BibleReminderManager.formatTime(bibleHour, bibleMinute, appLanguage)})",
                                             fontSize = 11.sp
                                         )
                                     }
@@ -906,7 +1026,7 @@ fun StudyRemindersCenterDialog(
                                     onClick = { bibleRemind1h = !bibleRemind1h },
                                     label = {
                                         Text(
-                                            "1 h avant (${BibleReminderManager.formatTimeFr(bH1h, bM1h)})",
+                                            "${L("1 h avant", "1 hr before", "1 h antes")} (${BibleReminderManager.formatTime(bH1h, bM1h, appLanguage)})",
                                             fontSize = 11.sp
                                         )
                                     }
@@ -916,7 +1036,7 @@ fun StudyRemindersCenterDialog(
                                     onClick = { bibleRemind30m = !bibleRemind30m },
                                     label = {
                                         Text(
-                                            "30 min avant (${BibleReminderManager.formatTimeFr(bH30m, bM30m)})",
+                                            "${L("30 min avant", "30 min before", "30 min antes")} (${BibleReminderManager.formatTime(bH30m, bM30m, appLanguage)})",
                                             fontSize = 11.sp
                                         )
                                     }
@@ -937,26 +1057,30 @@ fun StudyRemindersCenterDialog(
                     } else {
                         bibleManager.cancelDailyReminder()
                     }
-                    Toast.makeText(context, "Rappels enregistrés.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        txt("Rappels enregistrés.", "Reminders saved.", "Recordatorios guardados.", appLanguage),
+                        Toast.LENGTH_SHORT
+                    ).show()
                     onClose()
                 },
                 modifier = Modifier.testTag("save_all_reminders_button")
             ) {
-                Text("Enregistrer")
+                Text(L("Enregistrer", "Save", "Guardar"))
             }
         },
         dismissButton = {
             TextButton(onClick = onClose) {
-                Text("Fermer")
+                Text(L("Fermer", "Close", "Cerrar"))
             }
         }
     )
 
     if (activePickerTarget != null) {
         val (initH, initM, pickerTitle) = when (activePickerTarget) {
-            "family" -> Triple(familyCfg.hour, familyCfg.minute, "Heure du Culte familial")
-            "personal" -> Triple(personalCfg.hour, personalCfg.minute, "Heure de l'Étude biblique")
-            else -> Triple(bibleHour, bibleMinute, "Heure de lecture biblique")
+            "family" -> Triple(familyCfg.hour, familyCfg.minute, L("Heure du Culte familial", "Family Worship Time", "Hora de Adoración en familia"))
+            "personal" -> Triple(personalCfg.hour, personalCfg.minute, L("Heure de l'Étude biblique", "Bible Study Time", "Hora de Estudio bíblico"))
+            else -> Triple(bibleHour, bibleMinute, L("Heure de lecture biblique", "Bible Reading Time", "Hora de lectura bíblica"))
         }
         StudyReminderTimePickerModal(
             title = pickerTitle,
@@ -996,6 +1120,7 @@ private fun StudyReminderScheduleCard(
     onSelectLead: (Int) -> Unit,
     onTestNow: () -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
@@ -1053,7 +1178,7 @@ private fun StudyReminderScheduleCard(
 
                 if (showFrequencyOptions) {
                     Text(
-                        text = "Rythme du rappel :",
+                        text = L("Rythme du rappel :", "Reminder schedule:", "Frecuencia del recordatorio:"),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1066,7 +1191,7 @@ private fun StudyReminderScheduleCard(
                             FilterChip(
                                 selected = config.frequency == freq,
                                 onClick = { onSelectFrequency(freq) },
-                                label = { Text(freq.labelFr, fontSize = 11.sp) }
+                                label = { Text(freq.localizedLabel(appLanguage), fontSize = 11.sp) }
                             )
                         }
                     }
@@ -1074,7 +1199,7 @@ private fun StudyReminderScheduleCard(
 
                 if (!showFrequencyOptions || config.frequency == StudyReminderFrequency.CUSTOM) {
                     Text(
-                        text = "Jours du rendez-vous :",
+                        text = L("Jours du rendez-vous :", "Scheduled days:", "Días programados:"),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1084,7 +1209,8 @@ private fun StudyReminderScheduleCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        WEEK_DAYS_FR.forEach { (calDay, letter) ->
+                        WEEK_DAYS_ORDER.forEach { calDay ->
+                            val letter = weekdayLetter(calDay, appLanguage)
                             val active = config.daysOfWeek.contains(calDay)
                             Surface(
                                 shape = CircleShape,
@@ -1119,7 +1245,7 @@ private fun StudyReminderScheduleCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Heure de la session :",
+                        text = L("Heure de la session :", "Session time:", "Hora de la sesión:"),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
@@ -1138,7 +1264,7 @@ private fun StudyReminderScheduleCard(
                                 .testTag("${testTagPrefix}_time_picker_button")
                         ) {
                             Text(
-                                text = String.format("%02dh%02d", config.hour, config.minute),
+                                text = BibleReminderManager.formatTime(config.hour, config.minute, appLanguage),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimary,
@@ -1157,7 +1283,7 @@ private fun StudyReminderScheduleCard(
                 }
 
                 Text(
-                    text = "Avertir :",
+                    text = L("Avertir :", "Notify:", "Avisar:"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1167,10 +1293,10 @@ private fun StudyReminderScheduleCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     listOf(
-                        0 to "À l'heure",
-                        15 to "15 min avant",
-                        30 to "30 min avant",
-                        60 to "1 h avant"
+                        0 to L("À l'heure", "At exact time", "A la hora"),
+                        15 to L("15 min avant", "15 min before", "15 min antes"),
+                        30 to L("30 min avant", "30 min before", "30 min antes"),
+                        60 to L("1 h avant", "1 hr before", "1 h antes")
                     ).forEach { (lead, label) ->
                         FilterChip(
                             selected = config.leadMinutes == lead,
@@ -1190,7 +1316,7 @@ private fun StudyReminderScheduleCard(
                 ) {
                     Icon(Icons.Default.Alarm, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Tester la notification", fontSize = 12.sp)
+                    Text(L("Tester la notification", "Test notification", "Probar notificación"), fontSize = 12.sp)
                 }
             }
         }
@@ -1229,12 +1355,12 @@ private fun StudyReminderTimePickerModal(
                 onClick = { onConfirm(state.hour, state.minute) },
                 modifier = Modifier.testTag("confirm_study_time_picker_button")
             ) {
-                Text("Valider")
+                Text(L("Valider", "Confirm", "Confirmar"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Annuler")
+                Text(L("Annuler", "Cancel", "Cancelar"))
             }
         }
     )

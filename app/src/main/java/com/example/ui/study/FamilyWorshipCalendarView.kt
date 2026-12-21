@@ -32,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
@@ -78,8 +77,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.local.StudyCatalogSection
 import com.example.data.local.StudySessionEntity
+import com.example.i18n.AppDateLocalization
+import com.example.i18n.AppLanguage
+import com.example.i18n.L
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.StudyContentLocalization
+import com.example.i18n.txt
 import com.example.ui.adaptive.LocalAdaptiveWindowInfo
 import com.example.ui.adaptive.desktopPointerHover
 import java.text.SimpleDateFormat
@@ -100,14 +105,12 @@ data class FamilyCalendarDayCell(
 )
 
 object FamilyCalendarHelper {
-    private val MONTH_NAMES_FR = listOf(
-        "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
-        "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"
-    )
-
-    fun formatMonthTitleFr(year: Int, monthZeroIndexed: Int): String {
-        val m = MONTH_NAMES_FR.getOrElse(monthZeroIndexed) { "" }
-        return "$m $year"
+    fun formatMonthTitleFr(
+        year: Int,
+        monthZeroIndexed: Int,
+        lang: AppLanguage = LanguagePreferences.currentLanguage
+    ): String {
+        return AppDateLocalization.formatMonthYear(year, monthZeroIndexed, lang)
     }
 
     fun parseIsoYmd(isoDate: String): Triple<Int, Int, Int>? {
@@ -120,12 +123,19 @@ object FamilyCalendarHelper {
         return Triple(y, m, d)
     }
 
-    fun formatFullFrenchDate(isoDate: String): String {
+    fun formatFullFrenchDate(
+        isoDate: String,
+        lang: AppLanguage = LanguagePreferences.currentLanguage
+    ): String {
         val fmtIso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val fmtFull = SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRENCH)
         return runCatching {
             val date = fmtIso.parse(isoDate)
-            if (date != null) fmtFull.format(date).replaceFirstChar { it.uppercase() } else isoDate
+            if (date != null) {
+                AppDateLocalization.formatFullDateWithWeekday(date.time, lang)
+                    .replaceFirstChar { it.uppercase(lang.locale) }
+            } else {
+                isoDate
+            }
         }.getOrDefault(isoDate)
     }
 
@@ -168,7 +178,8 @@ object FamilyCalendarHelper {
         filterMode: HistoryFilterMode,
         viewedYear: Int,
         viewedMonthZero: Int,
-        query: String = ""
+        query: String = "",
+        lang: AppLanguage = LanguagePreferences.currentLanguage
     ): List<StudySessionEntity> {
         val monthPrefix = String.format(Locale.US, "%04d-%02d", viewedYear, viewedMonthZero + 1)
         val cleanQuery = query.trim()
@@ -185,9 +196,12 @@ object FamilyCalendarHelper {
             .filter { session ->
                 cleanQuery.isBlank() ||
                     session.theme.contains(cleanQuery, ignoreCase = true) ||
+                    StudyContentLocalization.translateTheme(session.theme, lang).contains(cleanQuery, ignoreCase = true) ||
                     session.references.contains(cleanQuery, ignoreCase = true) ||
+                    StudyContentLocalization.translateReferences(session.references, lang).contains(cleanQuery, ignoreCase = true) ||
                     session.notes.contains(cleanQuery, ignoreCase = true) ||
-                    session.objective.contains(cleanQuery, ignoreCase = true)
+                    session.objective.contains(cleanQuery, ignoreCase = true) ||
+                    StudyContentLocalization.translateObjective(session.objective, lang).contains(cleanQuery, ignoreCase = true)
             }
             .sortedWith(compareByDescending<StudySessionEntity> { it.mondayDateIso }.thenByDescending { it.updatedAt })
             .toList()
@@ -216,6 +230,7 @@ fun FamilyWorshipCalendarView(
     onDeleteCustomSession: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = LocalAppLanguage.current
     val todayCal = remember { Calendar.getInstance() }
     val todayIso = remember {
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(todayCal.time)
@@ -254,13 +269,14 @@ fun FamilyWorshipCalendarView(
         sessionsByDate[selectedDateIso].orEmpty()
     }
 
-    val historyEntries = remember(allSessions, historyFilter, year, month, searchQuery) {
+    val historyEntries = remember(allSessions, historyFilter, year, month, searchQuery, appLanguage) {
         FamilyCalendarHelper.buildTopicHistory(
             allSessions = allSessions,
             filterMode = historyFilter,
             viewedYear = year,
             viewedMonthZero = month,
-            query = searchQuery
+            query = searchQuery,
+            lang = appLanguage
         )
     }
     val totalCompletedAllTime = remember(allSessions) { allSessions.count { it.isCompleted } }
@@ -293,17 +309,24 @@ fun FamilyWorshipCalendarView(
                             .desktopPointerHover()
                             .testTag("prev_family_calendar_month")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Mois précédent")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = L("Mois précédent", "Previous month", "Mes anterior")
+                        )
                     }
 
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = FamilyCalendarHelper.formatMonthTitleFr(year, month),
+                            text = FamilyCalendarHelper.formatMonthTitleFr(year, month, appLanguage),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${sessionsInViewedMonth.size} session(s) ce mois",
+                            text = L(
+                                "${sessionsInViewedMonth.size} session(s) ce mois",
+                                "${sessionsInViewedMonth.size} session(s) this month",
+                                "${sessionsInViewedMonth.size} sesión(es) este mes"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -323,7 +346,7 @@ fun FamilyWorshipCalendarView(
                         ) {
                             Icon(Icons.Default.Today, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(3.dp))
-                            Text("Auj.", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text(L("Auj.", "Today", "Hoy"), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         }
                         IconButton(
                             onClick = {
@@ -338,7 +361,10 @@ fun FamilyWorshipCalendarView(
                                 .desktopPointerHover()
                                 .testTag("next_family_calendar_month")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Mois suivant")
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = L("Mois suivant", "Next month", "Mes siguiente")
+                            )
                         }
                     }
                 }
@@ -350,19 +376,31 @@ fun FamilyWorshipCalendarView(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     CalendarStatusBadge(
-                        label = "$completedInMonthCount abordé(s)",
+                        label = L(
+                            "$completedInMonthCount abordé(s)",
+                            "$completedInMonthCount completed",
+                            "$completedInMonthCount completado(s)"
+                        ),
                         dotColor = MaterialTheme.colorScheme.tertiary,
                         bgColor = MaterialTheme.colorScheme.tertiaryContainer,
                         textColor = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                     CalendarStatusBadge(
-                        label = "$plannedUpcomingInMonthCount planifié(s)",
+                        label = L(
+                            "$plannedUpcomingInMonthCount planifié(s)",
+                            "$plannedUpcomingInMonthCount planned",
+                            "$plannedUpcomingInMonthCount planificado(s)"
+                        ),
                         dotColor = MaterialTheme.colorScheme.primary,
                         bgColor = MaterialTheme.colorScheme.primaryContainer,
                         textColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     CalendarStatusBadge(
-                        label = "$pastPendingInMonthCount à reporter",
+                        label = L(
+                            "$pastPendingInMonthCount à reporter",
+                            "$pastPendingInMonthCount overdue",
+                            "$pastPendingInMonthCount pendiente(s)"
+                        ),
                         dotColor = MaterialTheme.colorScheme.error,
                         bgColor = MaterialTheme.colorScheme.errorContainer,
                         textColor = MaterialTheme.colorScheme.onErrorContainer
@@ -383,7 +421,7 @@ fun FamilyWorshipCalendarView(
                 .testTag("family_calendar_grid_card")
         ) {
             Column(modifier = Modifier.padding(10.dp)) {
-                val dayHeaders = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
+                val dayHeaders = AppDateLocalization.weekdayHeadersMonFirst(appLanguage)
                 Row(modifier = Modifier.fillMaxWidth()) {
                     dayHeaders.forEach { hdr ->
                         Text(
@@ -451,15 +489,23 @@ fun FamilyWorshipCalendarView(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = FamilyCalendarHelper.formatFullFrenchDate(selectedDateIso),
+                            text = FamilyCalendarHelper.formatFullFrenchDate(selectedDateIso, appLanguage),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (selectedDaySessions.isEmpty()) {
-                                "Aucune session planifiée à cette date"
+                                L(
+                                    "Aucune session planifiée à cette date",
+                                    "No session scheduled on this date",
+                                    "Ninguna sesión planificada en esta fecha"
+                                )
                             } else {
-                                "${selectedDaySessions.size} session(s) de culte familial"
+                                L(
+                                    "${selectedDaySessions.size} session(s) de culte familial",
+                                    "${selectedDaySessions.size} family worship session(s)",
+                                    "${selectedDaySessions.size} sesión(es) de adoración en familia"
+                                )
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -475,7 +521,7 @@ fun FamilyWorshipCalendarView(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Planifier", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(L("Planifier", "Schedule", "Planificar"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -486,7 +532,11 @@ fun FamilyWorshipCalendarView(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Appuyez sur « Planifier » pour fixer un culte familial ce jour-là (nouveau thème ou séance hebdomadaire déplacée).",
+                            text = L(
+                                "Appuyez sur « Planifier » pour fixer un culte familial ce jour-là (nouveau thème ou séance hebdomadaire déplacée).",
+                                "Tap \"Schedule\" to set a family worship session on this day (new topic or moved weekly session).",
+                                "Pulsa «Planificar» para fijar una adoración en familia ese día (nuevo tema o sesión semanal movida)."
+                            ),
                             modifier = Modifier.padding(12.dp),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -524,7 +574,11 @@ fun FamilyWorshipCalendarView(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Historique des thèmes abordés ($totalCompletedAllTime)",
+                        text = L(
+                            "Historique des thèmes abordés ($totalCompletedAllTime)",
+                            "Completed topics history ($totalCompletedAllTime)",
+                            "Historial de temas tratados ($totalCompletedAllTime)"
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -536,7 +590,16 @@ fun FamilyWorshipCalendarView(
                     FilterChip(
                         selected = historyFilter == HistoryFilterMode.ALL_COMPLETED,
                         onClick = { historyFilter = HistoryFilterMode.ALL_COMPLETED },
-                        label = { Text("Tous abordés ($totalCompletedAllTime)", fontSize = 11.5.sp) },
+                        label = {
+                            Text(
+                                L(
+                                    "Tous abordés ($totalCompletedAllTime)",
+                                    "All completed ($totalCompletedAllTime)",
+                                    "Todos ($totalCompletedAllTime)"
+                                ),
+                                fontSize = 11.5.sp
+                            )
+                        },
                         modifier = Modifier.desktopPointerHover()
                     )
                 }
@@ -544,7 +607,16 @@ fun FamilyWorshipCalendarView(
                     FilterChip(
                         selected = historyFilter == HistoryFilterMode.VIEWED_MONTH,
                         onClick = { historyFilter = HistoryFilterMode.VIEWED_MONTH },
-                        label = { Text("Ce mois ($completedInMonthCount)", fontSize = 11.5.sp) },
+                        label = {
+                            Text(
+                                L(
+                                    "Ce mois ($completedInMonthCount)",
+                                    "This month ($completedInMonthCount)",
+                                    "Este mes ($completedInMonthCount)"
+                                ),
+                                fontSize = 11.5.sp
+                            )
+                        },
                         modifier = Modifier.desktopPointerHover()
                     )
                 }
@@ -552,7 +624,12 @@ fun FamilyWorshipCalendarView(
                     FilterChip(
                         selected = historyFilter == HistoryFilterMode.WITH_NOTES,
                         onClick = { historyFilter = HistoryFilterMode.WITH_NOTES },
-                        label = { Text("Avec notes & leçons", fontSize = 11.5.sp) },
+                        label = {
+                            Text(
+                                L("Avec notes & leçons", "With notes & lessons", "Con notas y lecciones"),
+                                fontSize = 11.5.sp
+                            )
+                        },
                         modifier = Modifier.desktopPointerHover()
                     )
                 }
@@ -580,12 +657,20 @@ fun FamilyWorshipCalendarView(
                     modifier = Modifier.size(30.dp)
                 )
                 Text(
-                    text = "Aucun thème abordé pour ce filtre.",
+                    text = L(
+                        "Aucun thème abordé pour ce filtre.",
+                        "No completed topic matches this filter.",
+                        "Ningún tema completado coincide con este filtro."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Cochez vos séances terminées ou enregistrez une session passée pour constituer l'historique familial.",
+                    text = L(
+                        "Cochez vos séances terminées ou enregistrez une session passée pour constituer l'historique familial.",
+                        "Check off completed sessions or log a past session to build your family history.",
+                        "Marca las sesiones terminadas o registra una pasada para crear el historial familiar."
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -826,8 +911,9 @@ private fun FamilyCalendarDayBox(
             )
             if (hasSessions) {
                 if (showMiniLabels) {
+                    val appLanguage = LocalAppLanguage.current
                     Text(
-                        text = cell.sessions.first().theme,
+                        text = StudyContentLocalization.translateTheme(cell.sessions.first().theme, appLanguage),
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 9.sp,
                         lineHeight = 11.sp,
@@ -872,6 +958,7 @@ private fun CalendarDaySessionItem(
     onMoveDate: () -> Unit,
     onDeleteCustom: () -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val isCustomCalendar = session.id.contains("_cal_")
     val isPastPending = !session.isCompleted && session.mondayDateIso < todayIso
     Surface(
@@ -910,9 +997,9 @@ private fun CalendarDaySessionItem(
                         ) {
                             Text(
                                 text = when {
-                                    session.isCompleted -> "Abordé"
-                                    isPastPending -> "À reporter"
-                                    else -> "Planifié"
+                                    session.isCompleted -> L("Abordé", "Completed", "Completado")
+                                    isPastPending -> L("À reporter", "Overdue", "Pendiente")
+                                    else -> L("Planifié", "Planned", "Planificado")
                                 },
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall,
@@ -925,7 +1012,7 @@ private fun CalendarDaySessionItem(
                             color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
                             Text(
-                                text = session.objective,
+                                text = StudyContentLocalization.translateObjective(session.objective, appLanguage),
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 10.sp
@@ -934,14 +1021,14 @@ private fun CalendarDaySessionItem(
                     }
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = session.theme,
+                        text = StudyContentLocalization.translateTheme(session.theme, appLanguage),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         textDecoration = if (session.isCompleted) TextDecoration.LineThrough else TextDecoration.None
                     )
                     if (session.references.isNotBlank()) {
                         Text(
-                            text = session.references,
+                            text = StudyContentLocalization.translateReferences(session.references, appLanguage),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -951,7 +1038,11 @@ private fun CalendarDaySessionItem(
 
             if (session.chosenArticle.isNotBlank()) {
                 Text(
-                    text = "Matière / Support : ${session.chosenArticle}",
+                    text = L(
+                        "Matière / Support : ${session.chosenArticle}",
+                        "Material / Resource: ${session.chosenArticle}",
+                        "Material / Recurso: ${session.chosenArticle}"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -983,7 +1074,7 @@ private fun CalendarDaySessionItem(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Modifier thème", fontSize = 11.5.sp)
+                    Text(L("Modifier thème", "Edit topic", "Editar tema"), fontSize = 11.5.sp)
                 }
                 OutlinedButton(
                     onClick = onMoveDate,
@@ -993,7 +1084,7 @@ private fun CalendarDaySessionItem(
                 ) {
                     Icon(Icons.Default.EditCalendar, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Déplacer", fontSize = 11.5.sp)
+                    Text(L("Déplacer", "Move", "Mover"), fontSize = 11.5.sp)
                 }
                 if (isCustomCalendar) {
                     OutlinedButton(
@@ -1003,7 +1094,11 @@ private fun CalendarDaySessionItem(
                     ) {
                         Icon(
                             Icons.Default.DeleteOutline,
-                            contentDescription = "Supprimer cette session",
+                            contentDescription = L(
+                                "Supprimer cette session",
+                                "Delete this session",
+                                "Eliminar esta sesión"
+                            ),
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(14.dp)
                         )
@@ -1021,6 +1116,15 @@ private fun TopicHistoryCard(
     onInspectOrEdit: () -> Unit,
     onReplan: () -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
+    val dateShort = AppDateLocalization.formatShortDateFromIso(
+        session.mondayDateIso,
+        session.mondayDateShortFr,
+        appLanguage
+    )
+    val monthLabel = AppDateLocalization.formatMonthYear(session.year, session.month, appLanguage)
+        .ifBlank { session.monthName }
+
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1048,7 +1152,7 @@ private fun TopicHistoryCard(
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = "${session.mondayDateShortFr} · ${session.monthName}",
+                        text = "$dateShort · $monthLabel",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.tertiary
@@ -1059,7 +1163,7 @@ private fun TopicHistoryCard(
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
-                        text = session.objective,
+                        text = StudyContentLocalization.translateObjective(session.objective, appLanguage),
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1069,14 +1173,14 @@ private fun TopicHistoryCard(
             }
 
             Text(
-                text = session.theme,
+                text = StudyContentLocalization.translateTheme(session.theme, appLanguage),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
 
             if (session.references.isNotBlank()) {
                 Text(
-                    text = session.references,
+                    text = StudyContentLocalization.translateReferences(session.references, appLanguage),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -1084,7 +1188,11 @@ private fun TopicHistoryCard(
 
             if (session.chosenArticle.isNotBlank()) {
                 Text(
-                    text = "Support : ${session.chosenArticle}",
+                    text = L(
+                        "Support : ${session.chosenArticle}",
+                        "Resource: ${session.chosenArticle}",
+                        "Recurso: ${session.chosenArticle}"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1119,7 +1227,11 @@ private fun TopicHistoryCard(
                 ) {
                     Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Reprogrammer ce thème", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        L("Reprogrammer ce thème", "Reschedule this topic", "Reprogramar este tema"),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
@@ -1144,6 +1256,7 @@ private fun PlanFamilySessionDialog(
     ) -> Unit,
     onMoveExisting: (sessionId: String, year: Int, monthZeroIndexed: Int, dayOfMonth: Int) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val ymd = FamilyCalendarHelper.parseIsoYmd(targetIso)
     val year = ymd?.first ?: 2026
     val monthZero = ymd?.second ?: 10
@@ -1151,24 +1264,25 @@ private fun PlanFamilySessionDialog(
 
     var tab by remember { mutableIntStateOf(0) } // 0 = Nouveau thème, 1 = Déplacer une séance existante
     var theme by remember { mutableStateOf("") }
-    var objective by remember { mutableStateOf("Culte familial") }
+    var objective by remember {
+        mutableStateOf(txt("Culte familial", "Family Worship", "Adoración en familia", appLanguage))
+    }
     var references by remember { mutableStateOf("") }
     var chosenArticle by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var markAlreadyCompleted by remember { mutableStateOf(false) }
-    var showLibraryPicker by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
                 Text(
-                    text = "Planifier le culte familial",
+                    text = L("Planifier le culte familial", "Schedule family worship", "Planificar adoración en familia"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = FamilyCalendarHelper.formatFullFrenchDate(targetIso),
+                    text = FamilyCalendarHelper.formatFullFrenchDate(targetIso, appLanguage),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -1194,13 +1308,22 @@ private fun PlanFamilySessionDialog(
                         selected = tab == 0,
                         onClick = { tab = 0 },
                         icon = { Icon(Icons.Default.EditCalendar, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        text = { Text("Nouvelle séance", fontSize = 12.sp) }
+                        text = { Text(L("Nouvelle séance", "New session", "Nueva sesión"), fontSize = 12.sp) }
                     )
                     Tab(
                         selected = tab == 1,
                         onClick = { tab = 1 },
                         icon = { Icon(Icons.Default.EventRepeat, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        text = { Text("Déplacer existante (${upcomingUncompleted.size})", fontSize = 12.sp) }
+                        text = {
+                            Text(
+                                L(
+                                    "Déplacer existante (${upcomingUncompleted.size})",
+                                    "Move existing (${upcomingUncompleted.size})",
+                                    "Mover existente (${upcomingUncompleted.size})"
+                                ),
+                                fontSize = 12.sp
+                            )
+                        }
                     )
                 }
 
@@ -1215,21 +1338,10 @@ private fun PlanFamilySessionDialog(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = { showLibraryPicker = true },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("plan_dialog_pick_library")
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Choisir dans les 78 matières & livres", fontSize = 12.sp)
-                            }
                             OutlinedTextField(
                                 value = theme,
                                 onValueChange = { theme = it },
-                                label = { Text("Thème du culte") },
+                                label = { Text(L("Thème du culte", "Worship topic", "Tema de adoración")) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("plan_session_theme_input"),
@@ -1238,21 +1350,21 @@ private fun PlanFamilySessionDialog(
                             OutlinedTextField(
                                 value = objective,
                                 onValueChange = { objective = it },
-                                label = { Text("Catégorie / Objectif") },
+                                label = { Text(L("Catégorie / Objectif", "Category / Goal", "Categoría / Objetivo")) },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp)
                             )
                             OutlinedTextField(
                                 value = references,
                                 onValueChange = { references = it },
-                                label = { Text("Références ou chapitres") },
+                                label = { Text(L("Références ou chapitres", "References or chapters", "Referencias o capítulos")) },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp)
                             )
                             OutlinedTextField(
                                 value = notes,
                                 onValueChange = { notes = it },
-                                label = { Text("Plan ① ② ③ ou notes prévues") },
+                                label = { Text(L("Plan ① ② ③ ou notes prévues", "Plan ① ② ③ or planned notes", "Plan ① ② ③ o notas previstas")) },
                                 minLines = 2,
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth(),
@@ -1269,7 +1381,11 @@ private fun PlanFamilySessionDialog(
                                     onCheckedChange = { markAlreadyCompleted = it }
                                 )
                                 Text(
-                                    text = "Déjà abordé (enregistrer dans l'historique)",
+                                    text = L(
+                                        "Déjà abordé (enregistrer dans l'historique)",
+                                        "Already completed (save to history)",
+                                        "Ya tratado (guardar en el historial)"
+                                    ),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -1278,7 +1394,11 @@ private fun PlanFamilySessionDialog(
                     1 -> {
                         if (upcomingUncompleted.isEmpty()) {
                             Text(
-                                text = "Toutes les séances à venir sont déjà terminées.",
+                                text = L(
+                                    "Toutes les séances à venir sont déjà terminées.",
+                                    "All upcoming sessions are already completed.",
+                                    "Todas las sesiones próximas ya están completadas."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1290,6 +1410,13 @@ private fun PlanFamilySessionDialog(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 items(upcomingUncompleted, key = { it.id }) { sess ->
+                                    val sessDate = AppDateLocalization.formatShortDateFromIso(
+                                        sess.mondayDateIso,
+                                        sess.mondayDateShortFr,
+                                        appLanguage
+                                    )
+                                    val sessMonth = AppDateLocalization.formatMonthYear(sess.year, sess.month, appLanguage)
+                                        .ifBlank { sess.monthName }
                                     Card(
                                         shape = RoundedCornerShape(10.dp),
                                         colors = CardDefaults.cardColors(
@@ -1301,13 +1428,13 @@ private fun PlanFamilySessionDialog(
                                     ) {
                                         Column(modifier = Modifier.padding(10.dp)) {
                                             Text(
-                                                text = "${sess.mondayDateShortFr} (${sess.monthName})",
+                                                text = "$sessDate ($sessMonth)",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.primary,
                                                 fontWeight = FontWeight.Bold
                                             )
                                             Text(
-                                                text = sess.theme,
+                                                text = StudyContentLocalization.translateTheme(sess.theme, appLanguage),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -1339,32 +1466,22 @@ private fun PlanFamilySessionDialog(
                     enabled = theme.isNotBlank(),
                     modifier = Modifier.testTag("confirm_plan_family_session")
                 ) {
-                    Text(if (markAlreadyCompleted) "Enregistrer" else "Planifier")
+                    Text(
+                        if (markAlreadyCompleted) {
+                            L("Enregistrer", "Save", "Guardar")
+                        } else {
+                            L("Planifier", "Schedule", "Planificar")
+                        }
+                    )
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Annuler")
+                Text(L("Annuler", "Cancel", "Cancelar"))
             }
         }
     )
-
-    if (showLibraryPicker) {
-        StudyMaterialsLibraryDialog(
-            initialSection = StudyCatalogSection.COUPLE,
-            applyButtonLabel = "Choisir pour ce culte",
-            onDismiss = { showLibraryPicker = false },
-            onApplyTheme = { picked ->
-                theme = picked.title
-                objective = picked.category
-                references = picked.references
-                chosenArticle = picked.materials
-                notes = if (picked.studyPlan.isNotBlank()) "Plan d'étude :\n${picked.studyPlan}" else ""
-                showLibraryPicker = false
-            }
-        )
-    }
 }
 
 @Composable
@@ -1375,6 +1492,7 @@ private fun RescheduleSessionDayDialog(
     onDismiss: () -> Unit,
     onConfirmDate: (year: Int, monthZeroIndexed: Int, dayOfMonth: Int) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     var pickYear by remember { mutableIntStateOf(initialYear) }
     var pickMonth by remember { mutableIntStateOf(initialMonthZero) }
     val grid = remember(pickYear, pickMonth) {
@@ -1386,12 +1504,12 @@ private fun RescheduleSessionDayDialog(
         title = {
             Column {
                 Text(
-                    text = "Déplacer la séance",
+                    text = L("Déplacer la séance", "Move session", "Mover la sesión"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = session.theme,
+                    text = StudyContentLocalization.translateTheme(session.theme, appLanguage),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
@@ -1414,10 +1532,13 @@ private fun RescheduleSessionDayDialog(
                             pickMonth -= 1
                         }
                     }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Mois précédent")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = L("Mois précédent", "Previous month", "Mes anterior")
+                        )
                     }
                     Text(
-                        text = FamilyCalendarHelper.formatMonthTitleFr(pickYear, pickMonth),
+                        text = FamilyCalendarHelper.formatMonthTitleFr(pickYear, pickMonth, appLanguage),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -1429,7 +1550,10 @@ private fun RescheduleSessionDayDialog(
                             pickMonth += 1
                         }
                     }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Mois suivant")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = L("Mois suivant", "Next month", "Mes siguiente")
+                        )
                     }
                 }
 
@@ -1481,7 +1605,7 @@ private fun RescheduleSessionDayDialog(
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fermer")
+                Text(L("Fermer", "Close", "Cerrar"))
             }
         }
     )

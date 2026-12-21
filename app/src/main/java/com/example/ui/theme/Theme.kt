@@ -1,6 +1,5 @@
 package com.example.ui.theme
 
-import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -17,6 +16,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.example.data.remote.findActivity
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
@@ -130,13 +130,13 @@ fun MyApplicationTheme(
   if (!view.isInEditMode) {
     var lastAppliedDarkTheme by remember(view) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(darkTheme, view) {
-      if (lastAppliedDarkTheme == null && !darkTheme) {
-        lastAppliedDarkTheme = false
+      if (lastAppliedDarkTheme == null) {
+        lastAppliedDarkTheme = darkTheme
         return@LaunchedEffect
       }
       if (lastAppliedDarkTheme != darkTheme) {
         lastAppliedDarkTheme = darkTheme
-        val window = (view.context as? Activity)?.window
+        val window = view.context.findActivity()?.window
         if (window != null) {
           val controller = WindowCompat.getInsetsController(window, view)
           val wantLightBars = !darkTheme

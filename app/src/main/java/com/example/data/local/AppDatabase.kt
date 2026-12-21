@@ -198,6 +198,7 @@ abstract class AppDatabase : RoomDatabase() {
                             scope.launch(Dispatchers.IO) {
                                 val database = INSTANCE
                                 if (database != null) {
+                                    UserSituationPreferences.ensureLaunchAnchorInitialized(context.applicationContext)
                                     database.bibleReadingDao().insertAll(BibleReadingSeedData.initialReadings)
                                     val studyDao = database.studySessionDao()
                                     studyDao.insertAllIgnore(

@@ -60,6 +60,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.i18n.L
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.txt
 import com.example.reminder.BibleReminderManager
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -71,6 +74,7 @@ fun BibleReminderDialog(
     if (!isOpen) return
 
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val reminderManager = remember { BibleReminderManager(context) }
 
     var isEnabled by remember { mutableStateOf(reminderManager.isReminderEnabled()) }
@@ -119,9 +123,9 @@ fun BibleReminderDialog(
 
     val (h1h, m1h) = BibleReminderManager.shiftHourMinute(hour, minute, -BibleReminderManager.LEAD_1_HOUR)
     val (h30m, m30m) = BibleReminderManager.shiftHourMinute(hour, minute, -BibleReminderManager.LEAD_30_MIN)
-    val time1hStr = BibleReminderManager.formatTimeFr(h1h, m1h)
-    val time30mStr = BibleReminderManager.formatTimeFr(h30m, m30m)
-    val targetTimeStr = BibleReminderManager.formatTimeFr(hour, minute)
+    val time1hStr = BibleReminderManager.formatTime(h1h, m1h, appLanguage)
+    val time30mStr = BibleReminderManager.formatTime(h30m, m30m, appLanguage)
+    val targetTimeStr = BibleReminderManager.formatTime(hour, minute, appLanguage)
 
     AlertDialog(
         onDismissRequest = onClose,
@@ -136,7 +140,7 @@ fun BibleReminderDialog(
         },
         title = {
             Text(
-                text = "Heure de lecture & Rappels",
+                text = L("Heure de lecture & Rappels", "Reading Time & Reminders", "Hora de lectura y Recordatorios"),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -150,7 +154,11 @@ fun BibleReminderDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Choisissez votre heure quotidienne de lecture biblique. L'application vous avertit à l'heure choisie, 30 min et/ou 1 h avant.",
+                    text = L(
+                        "Choisissez votre heure quotidienne de lecture biblique. L'application vous avertit à l'heure choisie, 30 min et/ou 1 h avant.",
+                        "Choose your daily Bible reading time. The app notifies you at the chosen time, 30 min and/or 1 hr before.",
+                        "Elige tu hora diaria de lectura bíblica. La app te avisa a la hora elegida, 30 min y/o 1 h antes."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -173,12 +181,12 @@ fun BibleReminderDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Heure de lecture quotidienne",
+                                    text = L("Heure de lecture quotidienne", "Daily reading time", "Hora de lectura diaria"),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Touchez l'heure pour choisir librement",
+                                    text = L("Touchez l'heure pour choisir librement", "Tap the time to customize", "Toca la hora para ajustarla"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -193,7 +201,7 @@ fun BibleReminderDialog(
                                     },
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Default.Remove, contentDescription = "Reculer de 15 minutes", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Remove, contentDescription = L("Reculer de 15 minutes", "15 minutes earlier", "15 minutos antes"), modifier = Modifier.size(18.dp))
                                 }
 
                                 Surface(
@@ -209,7 +217,7 @@ fun BibleReminderDialog(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.AccessTime,
-                                            contentDescription = "Choisir l'heure exacte",
+                                            contentDescription = L("Choisir l'heure exacte", "Choose exact time", "Elegir hora exacta"),
                                             tint = MaterialTheme.colorScheme.onPrimary,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -231,7 +239,7 @@ fun BibleReminderDialog(
                                     },
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Avancer de 15 minutes", modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Add, contentDescription = L("Avancer de 15 minutes", "15 minutes later", "15 minutos después"), modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -256,7 +264,7 @@ fun BibleReminderDialog(
                                     },
                                     label = {
                                         Text(
-                                            text = BibleReminderManager.formatTimeFr(h, m),
+                                            text = BibleReminderManager.formatTime(h, m, appLanguage),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
@@ -275,12 +283,16 @@ fun BibleReminderDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Activer les rappels quotidiens",
+                            text = L("Activer les rappels quotidiens", "Enable daily reminders", "Activar recordatorios diarios"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Notifications automatiques avant $targetTimeStr",
+                            text = L(
+                                "Notifications automatiques avant $targetTimeStr",
+                                "Automatic alerts before $targetTimeStr",
+                                "Notificaciones automáticas antes de las $targetTimeStr"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -317,7 +329,7 @@ fun BibleReminderDialog(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Rappels programmés chaque jour :",
+                                text = L("Rappels programmés chaque jour :", "Scheduled daily reminders:", "Recordatorios diarios programados:"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
@@ -336,12 +348,12 @@ fun BibleReminderDialog(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "1 heure avant ($time1hStr)",
+                                        text = L("1 heure avant ($time1hStr)", "1 hour before ($time1hStr)", "1 hora antes ($time1hStr)"),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "Premier rappel pour préparer votre lecture",
+                                        text = L("Premier rappel pour préparer votre lecture", "First reminder to prepare your reading", "Primer aviso para preparar tu lectura"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -363,12 +375,12 @@ fun BibleReminderDialog(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "30 minutes avant ($time30mStr)",
+                                        text = L("30 minutes avant ($time30mStr)", "30 minutes before ($time30mStr)", "30 minutos antes ($time30mStr)"),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "Deuxième rappel juste avant l'heure prévue",
+                                        text = L("Deuxième rappel juste avant l'heure prévue", "Second reminder right before scheduled time", "Segundo aviso justo antes de la hora prevista"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -389,12 +401,12 @@ fun BibleReminderDialog(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "À l'heure choisie ($targetTimeStr)",
+                                        text = L("À l'heure choisie ($targetTimeStr)", "At chosen time ($targetTimeStr)", "A la hora elegida ($targetTimeStr)"),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "Rappel quotidien principal à l'heure exacte",
+                                        text = L("Rappel quotidien principal à l'heure exacte", "Main daily reminder at exact time", "Recordatorio diario principal a la hora exacta"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -412,7 +424,12 @@ fun BibleReminderDialog(
                                 ensurePermissionThen {
                                     reminderManager.scheduleDailyReminders(hour, minute, remind1hBefore, remind30mBefore, remindAtExactTime)
                                     reminderManager.sendTestNotificationNow(BibleReminderManager.LEAD_1_HOUR)
-                                    testStatusText = "Notification de test « 1 h avant » envoyée !"
+                                    testStatusText = txt(
+                                        "Notification de test « 1 h avant » envoyée !",
+                                        "Test notification “1 hr before” sent!",
+                                        "¡Notificación de prueba «1 h antes» enviada!",
+                                        appLanguage
+                                    )
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
@@ -420,7 +437,7 @@ fun BibleReminderDialog(
                                 .weight(1f)
                                 .testTag("test_notification_1h_button")
                         ) {
-                            Text("Test 1 h", fontSize = 11.sp)
+                            Text(L("Test 1 h", "Test 1 hr", "Prueba 1 h"), fontSize = 11.sp)
                         }
 
                         OutlinedButton(
@@ -428,7 +445,12 @@ fun BibleReminderDialog(
                                 ensurePermissionThen {
                                     reminderManager.scheduleDailyReminders(hour, minute, remind1hBefore, remind30mBefore, remindAtExactTime)
                                     reminderManager.sendTestNotificationNow(BibleReminderManager.LEAD_30_MIN)
-                                    testStatusText = "Notification de test « 30 min avant » envoyée !"
+                                    testStatusText = txt(
+                                        "Notification de test « 30 min avant » envoyée !",
+                                        "Test notification “30 min before” sent!",
+                                        "¡Notificación de prueba «30 min antes» enviada!",
+                                        appLanguage
+                                    )
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
@@ -436,7 +458,7 @@ fun BibleReminderDialog(
                                 .weight(1f)
                                 .testTag("test_notification_button")
                         ) {
-                            Text("Test 30m", fontSize = 11.sp)
+                            Text(L("Test 30m", "Test 30m", "Prueba 30m"), fontSize = 11.sp)
                         }
 
                         OutlinedButton(
@@ -444,7 +466,12 @@ fun BibleReminderDialog(
                                 ensurePermissionThen {
                                     reminderManager.scheduleDailyReminders(hour, minute, remind1hBefore, remind30mBefore, remindAtExactTime)
                                     reminderManager.sendTestNotificationNow(BibleReminderManager.LEAD_AT_TIME)
-                                    testStatusText = "Notification de test « à $targetTimeStr » envoyée !"
+                                    testStatusText = txt(
+                                        "Notification de test « à $targetTimeStr » envoyée !",
+                                        "Test notification “at $targetTimeStr” sent!",
+                                        "¡Notificación de prueba «a las $targetTimeStr» enviada!",
+                                        appLanguage
+                                    )
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
@@ -454,7 +481,7 @@ fun BibleReminderDialog(
                         ) {
                             Icon(Icons.Default.Alarm, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(3.dp))
-                            Text("Test $targetTimeStr", fontSize = 11.sp)
+                            Text(L("Test $targetTimeStr", "Test $targetTimeStr", "Prueba $targetTimeStr"), fontSize = 11.sp)
                         }
                     }
 
@@ -487,12 +514,12 @@ fun BibleReminderDialog(
                 },
                 modifier = Modifier.testTag("save_reminder_button")
             ) {
-                Text("Enregistrer")
+                Text(L("Enregistrer", "Save", "Guardar"))
             }
         },
         dismissButton = {
             TextButton(onClick = onClose) {
-                Text("Annuler")
+                Text(L("Annuler", "Cancel", "Cancelar"))
             }
         }
     )
@@ -507,7 +534,7 @@ fun BibleReminderDialog(
             onDismissRequest = { showTimePickerModal = false },
             title = {
                 Text(
-                    text = "Choisir l'heure de lecture",
+                    text = L("Choisir l'heure de lecture", "Choose reading time", "Elegir hora de lectura"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -524,12 +551,12 @@ fun BibleReminderDialog(
                     },
                     modifier = Modifier.testTag("confirm_bible_time_picker_button")
                 ) {
-                    Text("Valider")
+                    Text(L("Valider", "Confirm", "Confirmar"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showTimePickerModal = false }) {
-                    Text("Annuler")
+                    Text(L("Annuler", "Cancel", "Cancelar"))
                 }
             }
         )

@@ -1,7 +1,9 @@
 package com.example.ui.agenda
 
 import android.content.Intent
-import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import com.example.ui.common.InAppLinkBrowserDialog
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +64,7 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,11 +84,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.calendar.GoogleCalendarSyncViewModel
+import com.example.calendar.GoogleCalendarSyncViewModelFactory
+import com.example.calendar.SyncedGoogleCalendarEvent
 import com.example.data.local.BibleCalendarNoteEntity
 import com.example.data.local.StudyProgramSeedData
 import com.example.data.local.StudySessionEntity
 import com.example.data.remote.JwOrgContentService
 import com.example.data.repository.StudyProgramRepository
+import com.example.i18n.AppDateLocalization
+import com.example.i18n.AppLanguage
+import com.example.i18n.BibleLocalization
+import com.example.i18n.L
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.StudyContentLocalization
+import com.example.i18n.txt
 import com.example.ui.adaptive.AdaptiveWindowInfo
 import com.example.ui.adaptive.LocalAdaptiveWindowInfo
 import com.example.ui.adaptive.desktopPointerHover
@@ -127,8 +142,13 @@ private data class CalendarDayCell(
 fun AgendaAndStatsScreen(
     viewModel: BibleReadingViewModel,
     studyRepository: StudyProgramRepository? = null,
+    googleCalendarViewModel: GoogleCalendarSyncViewModel? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val resolvedGoogleCalVm = googleCalendarViewModel ?: viewModel(
+        factory = GoogleCalendarSyncViewModelFactory(context.applicationContext)
+    )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val familySessions by (studyRepository?.getSessions(StudyProgramSeedData.PROFILE_FAMILY)
         ?: flowOf(emptyList())).collectAsStateWithLifecycle(initialValue = emptyList())
@@ -159,7 +179,12 @@ fun AgendaAndStatsScreen(
             Tab(
                 selected = selectedTab == 0,
                 onClick = { selectedTab = 0 },
-                text = { Text("Calendrier & Agenda", fontWeight = FontWeight.SemiBold) },
+                text = {
+                    Text(
+                        L("Calendrier & Agenda", "Calendar & Agenda", "Calendario y Agenda"),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
                 icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 selectedContentColor = MaterialTheme.colorScheme.primary,
                 unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -168,7 +193,12 @@ fun AgendaAndStatsScreen(
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Statistiques & Export", fontWeight = FontWeight.SemiBold) },
+                text = {
+                    Text(
+                        L("Statistiques & Export", "Stats & Export", "Estadísticas y Exportar"),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
                 icon = { Icon(Icons.Default.AutoGraph, contentDescription = null, modifier = Modifier.size(20.dp)) },
                 selectedContentColor = MaterialTheme.colorScheme.primary,
                 unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -181,6 +211,7 @@ fun AgendaAndStatsScreen(
                 uiState = uiState,
                 familySessions = familySessions,
                 personalSessions = personalSessions,
+                googleCalendarViewModel = resolvedGoogleCalVm,
                 onToggleReadingCompleted = { viewModel.toggleReadingCompleted(it) },
                 onUpdateReadingNotes = { id, notes -> viewModel.updateReadingNotes(id, notes) }
             )
@@ -194,34 +225,80 @@ private fun InteractiveCalendarAndAgendaView(
     uiState: BibleReadingUiState,
     familySessions: List<StudySessionEntity>,
     personalSessions: List<StudySessionEntity>,
+    googleCalendarViewModel: GoogleCalendarSyncViewModel,
     onToggleReadingCompleted: (BibleReadingItem) -> Unit,
     onUpdateReadingNotes: (Int, String) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val context = LocalContext.current
     val adaptiveInfo = LocalAdaptiveWindowInfo.current
     val todayCal = remember { Calendar.getInstance() }
     val isoFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     val todayIso = remember { isoFormat.format(todayCal.time) }
-    val monthFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.FRENCH) }
-    val fullDayFormat = remember { SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRENCH) }
+    val fullDayFormat = remember(appLanguage) { SimpleDateFormat("EEEE d MMMM yyyy", appLanguage.locale) }
 
     var year by rememberSaveable { mutableIntStateOf(todayCal.get(Calendar.YEAR)) }
     var month by rememberSaveable { mutableIntStateOf(todayCal.get(Calendar.MONTH)) }
     var selectedDateIso by rememberSaveable { mutableStateOf(todayIso) }
     var showWeeklyMode by rememberSaveable { mutableStateOf(false) }
     var itemToEditNote by remember { mutableStateOf<BibleReadingItem?>(null) }
+    var inAppBrowserTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val calendarSyncState by googleCalendarViewModel.uiState.collectAsStateWithLifecycle()
+
+    val consentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        googleCalendarViewModel.onConsentResult(
+            context = context,
+            resultCode = activityResult.resultCode,
+            data = activityResult.data,
+            displayYear = year,
+            displayMonthZero = month,
+            familySessions = familySessions,
+            personalSessions = personalSessions,
+            bibleReadings = uiState.allEnrichedItems
+        )
+    }
+
+    LaunchedEffect(calendarSyncState.pendingConsentRequest) {
+        val req = calendarSyncState.pendingConsentRequest ?: return@LaunchedEffect
+        googleCalendarViewModel.onConsentLaunched()
+        runCatching {
+            consentLauncher.launch(req)
+        }.onFailure {
+            googleCalendarViewModel.clearMessages()
+        }
+    }
+
+    LaunchedEffect(
+        year,
+        month,
+        calendarSyncState.isConnected,
+        calendarSyncState.autoSyncEnabled,
+        familySessions.size,
+        personalSessions.size,
+        uiState.allEnrichedItems.size
+    ) {
+        if (calendarSyncState.isConnected && calendarSyncState.autoSyncEnabled) {
+            googleCalendarViewModel.syncForMonthIfConnected(
+                context = context,
+                displayYear = year,
+                displayMonthZero = month,
+                familySessions = familySessions,
+                personalSessions = personalSessions,
+                bibleReadings = uiState.allEnrichedItems,
+                pushChanges = true
+            )
+        }
+    }
 
     val readingsByDate = remember(uiState.allEnrichedItems) {
         uiState.allEnrichedItems.groupBy { it.scheduledDateIso }
     }
 
-    val monthTitle = remember(year, month) {
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, month)
-            set(Calendar.DAY_OF_MONTH, 1)
-        }
-        monthFormat.format(cal.time).replaceFirstChar { it.uppercase() }
+    val monthTitle = remember(year, month, appLanguage) {
+        AppDateLocalization.formatMonthYear(year, month, appLanguage)
     }
 
     val calendarData = remember(year, month, readingsByDate, todayIso) {
@@ -232,7 +309,7 @@ private fun InteractiveCalendarAndAgendaView(
         readingsByDate[selectedDateIso].orEmpty()
     }
 
-    val selectedDayDisplayLabel = remember(selectedDateIso) {
+    val selectedDayDisplayLabel = remember(selectedDateIso, fullDayFormat) {
         runCatching {
             val parsed = isoFormat.parse(selectedDateIso)
             if (parsed != null) fullDayFormat.format(parsed).replaceFirstChar { it.uppercase() }
@@ -259,8 +336,8 @@ private fun InteractiveCalendarAndAgendaView(
         fam to pers
     }
 
-    val weeklyFallback = remember(year, month) {
-        calculateWeeksForMonth(year = year, month = month)
+    val weeklyFallback = remember(year, month, appLanguage) {
+        calculateWeeksForMonth(year = year, month = month, lang = appLanguage)
     }
 
     val onPreviousMonth = {
@@ -285,18 +362,24 @@ private fun InteractiveCalendarAndAgendaView(
         selectedDateIso = todayIso
     }
 
-    val resolvedWeeks: List<MonthAgendaWeek> = remember(monthFamilySessions, monthPersonalSessions, weeklyFallback) {
+    val resolvedWeeks: List<MonthAgendaWeek> = remember(monthFamilySessions, monthPersonalSessions, weeklyFallback, appLanguage) {
         if (monthFamilySessions.isNotEmpty()) {
             monthFamilySessions.mapIndexed { idx, fam ->
                 val pers = monthPersonalSessions.getOrNull(idx)
-                val bibleFallback = weeklyFallback.getOrNull(idx)?.bibleReading ?: "Voir onglet Plan Biblique"
+                val bibleFallback = weeklyFallback.getOrNull(idx)?.bibleReading
+                    ?: txt("Voir onglet Plan Biblique", "See Bible Plan tab", "Ver pestaña Plan Bíblico", appLanguage)
                 MonthAgendaWeek(
                     weekNumber = fam.week,
-                    dateRangeLabel = fam.mondayDateShortFr,
-                    familyTheme = fam.theme,
-                    personalTheme = pers?.theme ?: "Sujet personnel au choix",
+                    dateRangeLabel = AppDateLocalization.formatShortDateFromIso(
+                        fam.mondayDateIso,
+                        fam.mondayDateShortFr,
+                        appLanguage
+                    ),
+                    familyTheme = StudyContentLocalization.translateTheme(fam.theme, appLanguage),
+                    personalTheme = pers?.theme?.let { StudyContentLocalization.translateTheme(it, appLanguage) }
+                        ?: txt("Sujet personnel au choix", "Personal topic of choice", "Tema personal a elección", appLanguage),
                     bibleReading = bibleFallback,
-                    objectiveName = fam.objective,
+                    objectiveName = StudyContentLocalization.translateObjective(fam.objective, appLanguage),
                     objectiveColor = ChartTerracotta
                 )
             }
@@ -325,6 +408,26 @@ private fun InteractiveCalendarAndAgendaView(
                     onJumpToday = onJumpToday
                 )
 
+                GoogleCalendarSyncBannerCard(
+                    state = calendarSyncState,
+                    onConnectOrSyncClick = {
+                        googleCalendarViewModel.connectOrSyncNow(
+                            context = context,
+                            displayYear = year,
+                            displayMonthZero = month,
+                            familySessions = familySessions,
+                            personalSessions = personalSessions,
+                            bibleReadings = uiState.allEnrichedItems
+                        )
+                    },
+                    onToggleAutoSync = { googleCalendarViewModel.setAutoSyncEnabled(it) },
+                    onToggleSyncFamily = { googleCalendarViewModel.setSyncFamilyWorship(it) },
+                    onToggleSyncPersonal = { googleCalendarViewModel.setSyncPersonalStudy(it) },
+                    onToggleSyncBible = { googleCalendarViewModel.setSyncBibleReading(it) },
+                    onDisconnect = { googleCalendarViewModel.disconnect(appLanguage) },
+                    onDismissMessages = { googleCalendarViewModel.clearMessages() }
+                )
+
                 if (!showWeeklyMode) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
@@ -349,6 +452,7 @@ private fun InteractiveCalendarAndAgendaView(
                                     selectedDateIso = selectedDateIso,
                                     todayIso = todayIso,
                                     cellMinHeight = 58.dp,
+                                    googleEventsByDate = calendarSyncState.externalEventsByDate,
                                     onSelectDate = { selectedDateIso = it }
                                 )
                             }
@@ -369,15 +473,16 @@ private fun InteractiveCalendarAndAgendaView(
                                     selectedWeekSessions = selectedWeekSessions,
                                     calendarNotesByKey = uiState.calendarNotesByKey,
                                     firstPlanDateStr = uiState.allEnrichedItems.firstOrNull()?.scheduledDateStr,
+                                    isGoogleCalendarConnected = calendarSyncState.isConnected,
+                                    selectedDayGoogleEvents = calendarSyncState.externalEventsByDate[selectedDateIso].orEmpty(),
                                     onToggleReadingCompleted = onToggleReadingCompleted,
                                     onEditNote = { itemToEditNote = it },
                                     onOpenJwOrg = { readingItem ->
                                         val url = JwOrgContentService.buildSearchUrl(
-                                            "${readingItem.displayBook} ${readingItem.displayChapters}"
+                                            "${readingItem.displayBook} ${readingItem.displayChapters}",
+                                            appLanguage
                                         )
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                        }
+                                        inAppBrowserTarget = url to "${readingItem.displayBook} ${readingItem.displayChapters}"
                                     }
                                 )
                             }
@@ -440,6 +545,30 @@ private fun InteractiveCalendarAndAgendaView(
 
             item {
                 Box(modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                    GoogleCalendarSyncBannerCard(
+                        state = calendarSyncState,
+                        onConnectOrSyncClick = {
+                            googleCalendarViewModel.connectOrSyncNow(
+                                context = context,
+                                displayYear = year,
+                                displayMonthZero = month,
+                                familySessions = familySessions,
+                                personalSessions = personalSessions,
+                                bibleReadings = uiState.allEnrichedItems
+                            )
+                        },
+                        onToggleAutoSync = { googleCalendarViewModel.setAutoSyncEnabled(it) },
+                        onToggleSyncFamily = { googleCalendarViewModel.setSyncFamilyWorship(it) },
+                        onToggleSyncPersonal = { googleCalendarViewModel.setSyncPersonalStudy(it) },
+                        onToggleSyncBible = { googleCalendarViewModel.setSyncBibleReading(it) },
+                        onDisconnect = { googleCalendarViewModel.disconnect(appLanguage) },
+                        onDismissMessages = { googleCalendarViewModel.clearMessages() }
+                    )
+                }
+            }
+
+            item {
+                Box(modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
                     AgendaMonthHeaderCard(
                         monthTitle = monthTitle,
                         onPreviousMonth = onPreviousMonth,
@@ -456,6 +585,7 @@ private fun InteractiveCalendarAndAgendaView(
                             selectedDateIso = selectedDateIso,
                             todayIso = todayIso,
                             cellMinHeight = 48.dp,
+                            googleEventsByDate = calendarSyncState.externalEventsByDate,
                             onSelectDate = { selectedDateIso = it }
                         )
                     }
@@ -470,15 +600,16 @@ private fun InteractiveCalendarAndAgendaView(
                             selectedWeekSessions = selectedWeekSessions,
                             calendarNotesByKey = uiState.calendarNotesByKey,
                             firstPlanDateStr = uiState.allEnrichedItems.firstOrNull()?.scheduledDateStr,
+                            isGoogleCalendarConnected = calendarSyncState.isConnected,
+                            selectedDayGoogleEvents = calendarSyncState.externalEventsByDate[selectedDateIso].orEmpty(),
                             onToggleReadingCompleted = onToggleReadingCompleted,
                             onEditNote = { itemToEditNote = it },
                             onOpenJwOrg = { readingItem ->
                                 val url = JwOrgContentService.buildSearchUrl(
-                                    "${readingItem.displayBook} ${readingItem.displayChapters}"
+                                    "${readingItem.displayBook} ${readingItem.displayChapters}",
+                                    appLanguage
                                 )
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                                }
+                                inAppBrowserTarget = url to "${readingItem.displayBook} ${readingItem.displayChapters}"
                             }
                         )
                     }
@@ -497,10 +628,18 @@ private fun InteractiveCalendarAndAgendaView(
         ReadingNoteDialog(
             item = target,
             onDismiss = { itemToEditNote = null },
-            onSaveNotes = { newNotes ->
+                onSaveNotes = { newNotes ->
                 onUpdateReadingNotes(target.entity.id, newNotes)
                 itemToEditNote = null
             }
+        )
+    }
+
+    inAppBrowserTarget?.let { (url, title) ->
+        InAppLinkBrowserDialog(
+            url = url,
+            title = title,
+            onDismiss = { inAppBrowserTarget = null }
         )
     }
 }
@@ -520,7 +659,13 @@ private fun AgendaModeToolbar(
         FilterChip(
             selected = !showWeeklyMode,
             onClick = onSelectInteractive,
-            label = { Text("Calendrier interactif", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) },
+            label = {
+                Text(
+                    L("Calendrier interactif", "Interactive Calendar", "Calendario interactivo"),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
             leadingIcon = {
                 Icon(Icons.Default.EventAvailable, contentDescription = null, modifier = Modifier.size(16.dp))
             },
@@ -537,7 +682,13 @@ private fun AgendaModeToolbar(
         FilterChip(
             selected = showWeeklyMode,
             onClick = onSelectWeekly,
-            label = { Text("Programme hebdo", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) },
+            label = {
+                Text(
+                    L("Programme hebdo", "Weekly Program", "Programa semanal"),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
             leadingIcon = {
                 Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
             },
@@ -559,9 +710,13 @@ private fun AgendaModeToolbar(
                 .desktopPointerHover()
                 .testTag("jump_to_today_button")
         ) {
-            Icon(Icons.Default.Today, contentDescription = "Aller à aujourd'hui", modifier = Modifier.size(16.dp))
+            Icon(
+                Icons.Default.Today,
+                contentDescription = L("Aller à aujourd'hui", "Jump to today", "Ir a hoy"),
+                modifier = Modifier.size(16.dp)
+            )
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Auj.", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(L("Auj.", "Today", "Hoy"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -592,7 +747,10 @@ private fun AgendaMonthHeaderCard(
                     .desktopPointerHover()
                     .testTag("prev_month_button")
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Mois précédent")
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = L("Mois précédent", "Previous month", "Mes anterior")
+                )
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -603,7 +761,11 @@ private fun AgendaMonthHeaderCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Agenda perpétuel • Vus & Manqués auto",
+                    text = L(
+                        "Agenda perpétuel • Vus & Manqués auto",
+                        "Perpetual Agenda • Auto Read & Missed",
+                        "Agenda perpetua • Leídos y pendientes auto"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -615,7 +777,10 @@ private fun AgendaMonthHeaderCard(
                     .desktopPointerHover()
                     .testTag("next_month_button")
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Mois suivant")
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = L("Mois suivant", "Next month", "Mes siguiente")
+                )
             }
         }
     }
@@ -627,8 +792,10 @@ private fun InteractiveCalendarGridCard(
     selectedDateIso: String,
     todayIso: String,
     cellMinHeight: androidx.compose.ui.unit.Dp,
+    googleEventsByDate: Map<String, List<SyncedGoogleCalendarEvent>> = emptyMap(),
     onSelectDate: (String) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val readCount = calendarData.cells.count { it?.status == ReadingDayStatus.READ }
     val missedCount = calendarData.cells.count { it?.status == ReadingDayStatus.MISSED }
     val upcomingCount = calendarData.cells.count {
@@ -649,19 +816,19 @@ private fun InteractiveCalendarGridCard(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 StatusLegendPill(
-                    label = "$readCount vu(s)",
+                    label = L("$readCount vu(s)", "$readCount read", "$readCount leído(s)"),
                     dotColor = MaterialTheme.colorScheme.tertiary,
                     bgColor = MaterialTheme.colorScheme.tertiaryContainer,
                     textColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 StatusLegendPill(
-                    label = "$missedCount manqué(s)",
+                    label = L("$missedCount manqué(s)", "$missedCount missed", "$missedCount perdido(s)"),
                     dotColor = MaterialTheme.colorScheme.error,
                     bgColor = MaterialTheme.colorScheme.errorContainer,
                     textColor = MaterialTheme.colorScheme.onErrorContainer
                 )
                 StatusLegendPill(
-                    label = "$upcomingCount à venir",
+                    label = L("$upcomingCount à venir", "$upcomingCount upcoming", "$upcomingCount por venir"),
                     dotColor = MaterialTheme.colorScheme.primary,
                     bgColor = MaterialTheme.colorScheme.primaryContainer,
                     textColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -670,7 +837,7 @@ private fun InteractiveCalendarGridCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            val dayHeaders = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
+            val dayHeaders = remember(appLanguage) { AppDateLocalization.weekdayHeadersMonFirst(appLanguage) }
             Row(modifier = Modifier.fillMaxWidth()) {
                 dayHeaders.forEach { header ->
                     Text(
@@ -754,19 +921,34 @@ private fun InteractiveCalendarGridCard(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center
                                     ) {
+                                        val hasGoogleEvent = !googleEventsByDate[cell.isoDate].isNullOrEmpty()
                                         Text(
                                             text = cell.dayOfMonth.toString(),
                                             style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = if (isSelected || isToday || cell.status != null) FontWeight.Bold else FontWeight.Normal,
+                                            fontWeight = if (isSelected || isToday || cell.status != null || hasGoogleEvent) FontWeight.Bold else FontWeight.Normal,
                                             color = textColor
                                         )
-                                        if (cell.status != null) {
+                                        if (cell.status != null || hasGoogleEvent) {
                                             Spacer(modifier = Modifier.height(2.dp))
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .background(dotColor, CircleShape)
-                                            )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (cell.status != null) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .background(dotColor, CircleShape)
+                                                    )
+                                                }
+                                                if (hasGoogleEvent) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .background(MaterialTheme.colorScheme.secondary, CircleShape)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -787,10 +969,13 @@ private fun SelectedDayDetailPanelCard(
     selectedWeekSessions: Pair<StudySessionEntity?, StudySessionEntity?>,
     calendarNotesByKey: Map<String, BibleCalendarNoteEntity> = emptyMap(),
     firstPlanDateStr: String?,
+    isGoogleCalendarConnected: Boolean = false,
+    selectedDayGoogleEvents: List<SyncedGoogleCalendarEvent> = emptyList(),
     onToggleReadingCompleted: (BibleReadingItem) -> Unit,
     onEditNote: (BibleReadingItem) -> Unit,
     onOpenJwOrg: (BibleReadingItem) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val dateNote = calendarNotesByKey[BibleCalendarNoteEntity.dateKey(selectedDateIso)]
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -817,7 +1002,11 @@ private fun SelectedDayDetailPanelCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "📝 Note du jour : ${dateNote.content}",
+                        text = L(
+                            "📝 Note du jour : ${dateNote.content}",
+                            "📝 Note for the day: ${dateNote.content}",
+                            "📝 Nota del día: ${dateNote.content}"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
@@ -827,8 +1016,13 @@ private fun SelectedDayDetailPanelCard(
             }
 
             if (selectedDayReadings.isEmpty()) {
+                val startRef = firstPlanDateStr ?: L("début du plan", "plan start", "inicio del plan")
                 Text(
-                    text = "Aucune lecture biblique planifiée précisément à cette date (hors cycle annuel démarré le ${firstPlanDateStr ?: "début du plan"}).",
+                    text = L(
+                        "Aucune lecture biblique planifiée précisément à cette date (hors cycle annuel démarré le $startRef).",
+                        "No Bible reading scheduled for this specific date (outside the cycle started on $startRef).",
+                        "No hay ninguna lectura bíblica programada para esta fecha (fuera del ciclo iniciado el $startRef)."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -849,13 +1043,18 @@ private fun SelectedDayDetailPanelCard(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Programme d'étude de cette semaine",
+                    text = L(
+                        "Programme d'étude de cette semaine",
+                        "This week's study program",
+                        "Programa de estudio de esta semana"
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 famSession?.let {
+                    val localizedFamTheme = StudyContentLocalization.translateTheme(it.theme, appLanguage)
                     Row(verticalAlignment = Alignment.Top) {
                         Icon(
                             Icons.Default.FamilyRestroom,
@@ -865,7 +1064,11 @@ private fun SelectedDayDetailPanelCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Culte familial : ${it.theme}",
+                            text = L(
+                                "Culte familial : $localizedFamTheme",
+                                "Family worship: $localizedFamTheme",
+                                "Adoración en familia: $localizedFamTheme"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -873,6 +1076,7 @@ private fun SelectedDayDetailPanelCard(
                     Spacer(modifier = Modifier.height(4.dp))
                 }
                 persSession?.let {
+                    val localizedPersTheme = StudyContentLocalization.translateTheme(it.theme, appLanguage)
                     Row(verticalAlignment = Alignment.Top) {
                         Icon(
                             Icons.Default.Person,
@@ -882,13 +1086,22 @@ private fun SelectedDayDetailPanelCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Étude individuelle : ${it.theme}",
+                            text = L(
+                                "Étude individuelle : $localizedPersTheme",
+                                "Personal study: $localizedPersTheme",
+                                "Estudio personal: $localizedPersTheme"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
             }
+
+            GoogleCalendarDayEventsSection(
+                isConnected = isGoogleCalendarConnected,
+                dayEvents = selectedDayGoogleEvents
+            )
         }
     }
 }
@@ -931,25 +1144,26 @@ private fun SelectedDayReadingBlock(
     onEditNote: () -> Unit,
     onOpenJwOrg: () -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val isDone = item.isCompletedForPlan
     val (statusLabel, statusBg, statusFg) = when (item.dayStatus) {
         ReadingDayStatus.READ -> Triple(
-            "Vu / Lu ✓",
+            L("Vu / Lu ✓", "Read ✓", "Leído ✓"),
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer
         )
         ReadingDayStatus.MISSED -> Triple(
-            "Manqué — À rattraper",
+            L("Manqué — À rattraper", "Missed — Catch up", "Pendiente — Por recuperar"),
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer
         )
         ReadingDayStatus.TODAY -> Triple(
-            "Aujourd'hui",
+            L("Aujourd'hui", "Today", "Hoy"),
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer
         )
         ReadingDayStatus.UPCOMING -> Triple(
-            "À venir",
+            L("À venir", "Upcoming", "Próximo"),
             MaterialTheme.colorScheme.surfaceVariant,
             MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -992,7 +1206,11 @@ private fun SelectedDayReadingBlock(
                 }
 
                 Text(
-                    text = "Lecture #${item.planPosition}",
+                    text = L(
+                        "Lecture #${item.planPosition}",
+                        "Reading #${item.planPosition}",
+                        "Lectura #${item.planPosition}"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1009,7 +1227,11 @@ private fun SelectedDayReadingBlock(
                 ) {
                     Icon(
                         imageVector = if (isDone) Icons.Default.CheckCircle else Icons.Outlined.Circle,
-                        contentDescription = if (isDone) "Marquer comme non lu" else "Marquer comme lu",
+                        contentDescription = if (isDone) {
+                            L("Marquer comme non lu", "Mark as unread", "Marcar como no leído")
+                        } else {
+                            L("Marquer comme lu", "Mark as read", "Marcar como leído")
+                        },
                         tint = if (isDone) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(26.dp)
                     )
@@ -1023,7 +1245,7 @@ private fun SelectedDayReadingBlock(
                         textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None
                     )
                     Text(
-                        text = item.entity.sectionName,
+                        text = BibleLocalization.translateSection(item.entity.sectionName, appLanguage),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1051,7 +1273,14 @@ private fun SelectedDayReadingBlock(
                 ) {
                     Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (item.entity.notes.isNullOrBlank()) "Ajouter note" else "Modifier note", fontSize = 12.sp)
+                    Text(
+                        if (item.entity.notes.isNullOrBlank()) {
+                            L("Ajouter note", "Add note", "Añadir nota")
+                        } else {
+                            L("Modifier note", "Edit note", "Editar nota")
+                        },
+                        fontSize = 12.sp
+                    )
                 }
 
                 OutlinedButton(
@@ -1061,7 +1290,7 @@ private fun SelectedDayReadingBlock(
                 ) {
                     Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Lire sur jw.org", fontSize = 12.sp)
+                    Text(L("Lire sur jw.org", "Read on jw.org", "Leer en jw.org"), fontSize = 12.sp)
                 }
             }
         }
@@ -1092,7 +1321,11 @@ private fun WeekAgendaCard(week: MonthAgendaWeek) {
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = "Semaine ${week.weekNumber}",
+                            text = L(
+                                "Semaine ${week.weekNumber}",
+                                "Week ${week.weekNumber}",
+                                "Semana ${week.weekNumber}"
+                            ),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
@@ -1133,7 +1366,7 @@ private fun WeekAgendaCard(week: MonthAgendaWeek) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "Culte familial :",
+                        text = L("Culte familial :", "Family worship:", "Adoración en familia:"),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.tertiary
@@ -1158,7 +1391,7 @@ private fun WeekAgendaCard(week: MonthAgendaWeek) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "Étude individuelle :",
+                        text = L("Étude individuelle :", "Personal study:", "Estudio personal:"),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -1182,7 +1415,7 @@ private fun WeekAgendaCard(week: MonthAgendaWeek) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Repère biblique : ",
+                    text = L("Repère biblique : ", "Bible reading: ", "Lectura bíblica: "),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.secondary
@@ -1263,7 +1496,11 @@ fun EvolutionStatsView(uiState: BibleReadingUiState) {
         // Section Statistiques par partie de la Bible (10 sections)
         item {
             Text(
-                text = "Progression par Section Biblique (10 parties)",
+                text = L(
+                    "Progression par Section Biblique (10 parties)",
+                    "Progress by Bible Section (10 parts)",
+                    "Progreso por Sección Bíblica (10 partes)"
+                ),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -1314,14 +1551,22 @@ fun EvolutionStatsView(uiState: BibleReadingUiState) {
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Les 4 Objectifs Chrétiens du Programme",
+                        text = L(
+                            "Les 4 Objectifs Chrétiens du Programme",
+                            "The 4 Christian Program Goals",
+                            "Las 4 Metas Cristianas del Programa"
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Chaque session du culte familial et de l'étude individuelle cible un objectif de vie chrétienne :",
+                        text = L(
+                            "Chaque session du culte familial et de l'étude individuelle cible un objectif de vie chrétienne :",
+                            "Each family worship and personal study session targets a Christian life goal:",
+                            "Cada sesión de adoración en familia y estudio personal apunta a una meta de vida cristiana:"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1329,10 +1574,42 @@ fun EvolutionStatsView(uiState: BibleReadingUiState) {
                     Spacer(modifier = Modifier.height(10.dp))
 
                     val objectives = listOf(
-                        Triple("Pionnier & Prédication", "Proclamer activement le Royaume et perfectionner ses compétences", ChartTerracotta),
-                        Triple("Ancien / Serviteur & Responsabilités", "Bâtir des qualités spirituelles pour paître la congrégation", ForestGreenTertiary),
-                        Triple("Béthel & Service Spécial", "Développer le renoncement à soi et la rigueur d'organisation", ChartPlum),
-                        Triple("Missionnaire & Besoin", "Surmonter les barrières culturelles et s'adapter partout", ChartOchre)
+                        Triple(
+                            L("Pionnier & Prédication", "Pioneer & Ministry", "Precursor y Predicación"),
+                            L(
+                                "Proclamer activement le Royaume et perfectionner ses compétences",
+                                "Actively proclaim the Kingdom and sharpen teaching skills",
+                                "Proclamar activamente el Reino y mejorar la enseñanza"
+                            ),
+                            ChartTerracotta
+                        ),
+                        Triple(
+                            L("Ancien / Serviteur & Responsabilités", "Elder / MS & Responsibilities", "Anciano / Siervo y Responsabilidades"),
+                            L(
+                                "Bâtir des qualités spirituelles pour paître la congrégation",
+                                "Build spiritual qualities to shepherd the congregation",
+                                "Desarrollar cualidades espirituales para pastorear la congregación"
+                            ),
+                            ForestGreenTertiary
+                        ),
+                        Triple(
+                            L("Béthel & Service Spécial", "Bethel & Special Service", "Betel y Servicio Especial"),
+                            L(
+                                "Développer le renoncement à soi et la rigueur d'organisation",
+                                "Cultivate self-sacrifice and organizational diligence",
+                                "Cultivar el espíritu de sacrificio y el orden organizativo"
+                            ),
+                            ChartPlum
+                        ),
+                        Triple(
+                            L("Missionnaire & Besoin", "Missionary & Where Need Is Great", "Misionero y Mayor Necesidad"),
+                            L(
+                                "Surmonter les barrières culturelles et s'adapter partout",
+                                "Overcome cultural barriers and adapt anywhere",
+                                "Superar barreras culturales y adaptarse en cualquier lugar"
+                            ),
+                            ChartOchre
+                        )
                     )
 
                     if (useMultiColumn) {
@@ -1433,7 +1710,11 @@ private fun GlobalEvolutionSummaryCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Évolution Globale de la Lecture",
+                text = L(
+                    "Évolution Globale de la Lecture",
+                    "Overall Reading Progress",
+                    "Progreso Global de Lectura"
+                ),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -1453,7 +1734,7 @@ private fun GlobalEvolutionSummaryCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Chapitres lus",
+                        text = L("Chapitres lus", "Chapters read", "Capítulos leídos"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1467,7 +1748,11 @@ private fun GlobalEvolutionSummaryCard(
                         color = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        text = "${stats.remainingCount} restants · ${stats.missedCount} manqué(s)",
+                        text = L(
+                            "${stats.remainingCount} restants · ${stats.missedCount} manqué(s)",
+                            "${stats.remainingCount} remaining · ${stats.missedCount} missed",
+                            "${stats.remainingCount} restantes · ${stats.missedCount} pendiente(s)"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (stats.missedCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1497,7 +1782,11 @@ private fun GlobalEvolutionSummaryCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Date de fin estimée au rythme quotidien : ${stats.estimatedEndDateStr}",
+                        text = L(
+                            "Date de fin estimée au rythme quotidien : ${stats.estimatedEndDateStr}",
+                            "Estimated completion at daily pace: ${stats.estimatedEndDateStr}",
+                            "Fecha estimada de finalización al ritmo diario: ${stats.estimatedEndDateStr}"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1527,14 +1816,22 @@ private fun ExportNotesSummaryCard(
         ) {
             Column {
                 Text(
-                    text = "Exporter & Imprimer mes Notes",
+                    text = L(
+                        "Exporter & Imprimer mes Notes",
+                        "Export & Print My Notes",
+                        "Exportar e Imprimir Mis Notas"
+                    ),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "$totalNotes note(s) enregistrée(s) (Lecture biblique, Culte familial & Étude individuelle).",
+                    text = L(
+                        "$totalNotes note(s) enregistrée(s) (Lecture biblique, Culte familial & Étude individuelle).",
+                        "$totalNotes saved note(s) (Bible Reading, Family Worship & Personal Study).",
+                        "$totalNotes nota(s) guardada(s) (Lectura bíblica, Adoración en familia y Estudio personal)."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1550,7 +1847,13 @@ private fun ExportNotesSummaryCard(
             ) {
                 Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Exporter en PDF / Texte ou Imprimer")
+                Text(
+                    L(
+                        "Exporter en PDF / Texte ou Imprimer",
+                        "Export as PDF / Text or Print",
+                        "Exportar en PDF / Texto o Imprimir"
+                    )
+                )
             }
         }
     }
@@ -1561,6 +1864,7 @@ private fun SectionProgressCard(
     section: com.example.ui.bible.SectionStat,
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = LocalAppLanguage.current
     val sectionColor = parseColorSafely(section.colorHex)
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -1585,7 +1889,7 @@ private fun SectionProgressCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "${section.id}. ${section.name}",
+                        text = "${section.id}. ${BibleLocalization.translateSection(section.name, appLanguage)}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1683,7 +1987,11 @@ private fun buildMonthCalendarCells(
     return MonthCalendarData(cells)
 }
 
-private fun calculateWeeksForMonth(year: Int, month: Int): List<MonthAgendaWeek> {
+private fun calculateWeeksForMonth(
+    year: Int,
+    month: Int,
+    lang: AppLanguage = LanguagePreferences.currentLanguage
+): List<MonthAgendaWeek> {
     val weeks = mutableListOf<MonthAgendaWeek>()
     val cal = Calendar.getInstance().apply {
         set(Calendar.YEAR, year)
@@ -1692,65 +2000,57 @@ private fun calculateWeeksForMonth(year: Int, month: Int): List<MonthAgendaWeek>
     }
 
     val maxDays = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-    val monthShortFormat = SimpleDateFormat("d MMM", Locale.FRENCH)
+    val shortMonth = AppDateLocalization.monthShort(month, lang)
 
     val objectives = listOf(
-        Pair("Pionnier", ChartTerracotta),
-        Pair("Ancien / Serviteur", ForestGreenTertiary),
-        Pair("Béthel", ChartPlum),
-        Pair("Missionnaire", ChartOchre)
+        Pair(txt("Pionnier", "Pioneer", "Precursor", lang), ChartTerracotta),
+        Pair(txt("Ancien / Serviteur", "Elder / MS", "Anciano / Siervo", lang), ForestGreenTertiary),
+        Pair(txt("Béthel", "Bethel", "Betel", lang), ChartPlum),
+        Pair(txt("Missionnaire", "Missionary", "Misionero", lang), ChartOchre)
     )
 
     val familyThemes = listOf(
-        "Communication ouverte dans le foyer chrétien",
-        "Gérer la technologie et les écrans en famille",
-        "La prière fervente comme bouclier familial",
-        "Préparer les enfants aux épreuves à l'école",
-        "Régler les désaccords dans l'amour et la douceur",
-        "L'hospitalité chrétienne au sein de l'assemblée",
-        "Les bienfaits d'un mode de vie simple",
-        "La fidélité dans les petites choses"
+        txt("Communication ouverte dans le foyer chrétien", "Open communication in the Christian home", "Comunicación abierta en el hogar cristiano", lang),
+        txt("Gérer la technologie et les écrans en famille", "Managing technology and screens as a family", "Manejar la tecnología y las pantallas en familia", lang),
+        txt("La prière fervente comme bouclier familial", "Fervent prayer as a family shield", "La oración ferviente como escudo familiar", lang),
+        txt("Préparer les enfants aux épreuves à l'école", "Preparing children for tests of faith at school", "Preparar a los hijos para las pruebas en la escuela", lang),
+        txt("Régler les désaccords dans l'amour et la douceur", "Resolving disagreements with love and mildness", "Resolver desacuerdos con amor y apacibilidad", lang),
+        txt("L'hospitalité chrétienne au sein de l'assemblée", "Christian hospitality in the congregation", "La hospitalidad cristiana en la congregación", lang),
+        txt("Les bienfaits d'un mode de vie simple", "Benefits of keeping a simple lifestyle", "Beneficios de llevar una vida sencilla", lang),
+        txt("La fidélité dans les petites choses", "Faithfulness in what is least", "La fidelidad en las cosas pequeñas", lang)
     )
 
     val personalThemes = listOf(
-        "Approfondir la méditation sur les prophéties",
-        "Cultiver la patience dans les épreuves",
-        "La foi inébranlable dans le monde moderne",
-        "L'art d'enseigner avec les illustrations bibliques",
-        "Surmonter le découragement spirituel",
-        "L'importance de l'auto-examen sincère",
-        "La prière personnelle et l'intimité avec Dieu",
-        "S'appuyer sur la force de Jéhovah"
+        txt("Approfondir la méditation sur les prophéties", "Deepening meditation on Bible prophecies", "Profundizar la meditación sobre las profecías", lang),
+        txt("Cultiver la patience dans les épreuves", "Cultivating patience during trials", "Cultivar la paciencia en las pruebas", lang),
+        txt("La foi inébranlable dans le monde moderne", "Unshakable faith in the modern world", "Fe inquebrantable en el mundo moderno", lang),
+        txt("L'art d'enseigner avec les illustrations bibliques", "The art of teaching with Bible illustrations", "El arte de enseñar con ilustraciones bíblicas", lang),
+        txt("Surmonter le découragement spirituel", "Overcoming spiritual discouragement", "Superar el desánimo espiritual", lang),
+        txt("L'importance de l'auto-examen sincère", "The value of honest self-examination", "La importancia del autoexamen sincero", lang),
+        txt("La prière personnelle et l'intimité avec Dieu", "Personal prayer and closeness to God", "La oración personal y cercanía a Dios", lang),
+        txt("S'appuyer sur la force de Jéhovah", "Relying on Jehovah's strength", "Apoyarse en la fuerza de Jehová", lang)
     )
 
     val bibleReadings = listOf(
-        "Genèse 1 à 11",
-        "Genèse 12 à 25",
-        "Exode 1 à 15",
-        "Lévitique 1 à 10",
-        "Nombres 11 à 25",
-        "Deutéronome 1 à 15",
-        "Josué 1 à 12",
-        "Juges 1 à 16"
-    )
+        "Genèse" to "1–11",
+        "Genèse" to "12–25",
+        "Exode" to "1–15",
+        "Lévitique" to "1–10",
+        "Nombres" to "11–25",
+        "Deutéronome" to "1–15",
+        "Josué" to "1–12",
+        "Juges" to "1–16"
+    ).map { (book, ch) -> "${BibleLocalization.translateBook(book, lang)} $ch" }
 
     var day = 1
     var weekNum = 1
     while (day <= maxDays) {
-        val startCal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, month)
-            set(Calendar.DAY_OF_MONTH, day)
-        }
-
         val endDay = (day + 6).coerceAtMost(maxDays)
-        val endCal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, month)
-            set(Calendar.DAY_OF_MONTH, endDay)
-        }
 
-        val label = "${monthShortFormat.format(startCal.time)} - ${monthShortFormat.format(endCal.time)}"
+        val label = when (lang) {
+            AppLanguage.ENGLISH -> "$shortMonth $day - $shortMonth $endDay"
+            else -> "$day $shortMonth - $endDay $shortMonth"
+        }
         val globalWeekIndex = (year * 12 + month) * 4 + (weekNum - 1)
         val safeIndex = if (globalWeekIndex < 0) -globalWeekIndex else globalWeekIndex
         val obj = objectives[safeIndex % objectives.size]

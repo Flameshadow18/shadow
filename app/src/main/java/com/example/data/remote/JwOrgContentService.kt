@@ -6,6 +6,9 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.util.Xml
 import com.example.data.local.JwArticleCacheEntity
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -32,12 +35,34 @@ class JwOrgContentService(
         const val WOL_FR_HOME_URL = "https://wol.jw.org/fr/wol/h/r30/lp-f"
         const val WOL_FR_BASE_URL = "https://wol.jw.org"
 
-        fun buildSearchUrl(query: String): String {
-            return "https://www.jw.org/fr/recherche/?q=${Uri.encode(query.trim())}"
+        fun rssWhatsNewUrl(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (lang) {
+            AppLanguage.FRENCH -> JW_FR_RSS_WHATS_NEW
+            AppLanguage.ENGLISH -> "https://www.jw.org/en/whats-new/rss/WhatsNewWebArticles/feed.xml"
+            AppLanguage.SPANISH -> "https://www.jw.org/es/novedades/rss/WhatsNewWebArticles/feed.xml"
         }
 
-        fun buildWolSearchUrl(query: String): String {
-            return "https://wol.jw.org/fr/wol/s/r30/lp-f?q=${Uri.encode(query.trim())}"
+        fun libraryUrl(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (lang) {
+            AppLanguage.FRENCH -> JW_FR_LIBRARY_URL
+            AppLanguage.ENGLISH -> "https://www.jw.org/en/library/"
+            AppLanguage.SPANISH -> "https://www.jw.org/es/biblioteca/"
+        }
+
+        fun homeUrl(lang: AppLanguage = LanguagePreferences.currentLanguage): String = "${lang.jwBaseUrl}/"
+
+        fun wolHomeUrl(lang: AppLanguage = LanguagePreferences.currentLanguage): String = lang.wolHomeUrl
+
+        fun buildSearchUrl(
+            query: String,
+            lang: AppLanguage = LanguagePreferences.currentLanguage
+        ): String {
+            return "${lang.jwSearchBase}?q=${Uri.encode(query.trim())}"
+        }
+
+        fun buildWolSearchUrl(
+            query: String,
+            lang: AppLanguage = LanguagePreferences.currentLanguage
+        ): String {
+            return "${lang.wolSearchBase}?q=${Uri.encode(query.trim())}"
         }
 
         fun isNetworkAvailable(context: Context): Boolean {
@@ -54,16 +79,18 @@ class JwOrgContentService(
     }
 
     /**
-     * Récupère et analyse les flux RSS et pages publiques de jw.org (français)
-     * pour alimenter le cache local Room et actualiser les suggestions d'étude.
+     * Récupère et analyse les flux RSS et pages publiques de jw.org et wol.jw.org
+     * dans la langue sélectionnée pour alimenter le cache local Room.
      */
-    suspend fun fetchLatestJwOrgArticles(): Result<List<JwArticleCacheEntity>> = withContext(Dispatchers.IO) {
+    suspend fun fetchLatestJwOrgArticles(
+        lang: AppLanguage = LanguagePreferences.currentLanguage
+    ): Result<List<JwArticleCacheEntity>> = withContext(Dispatchers.IO) {
         val collected = linkedMapOf<String, JwArticleCacheEntity>()
         val now = System.currentTimeMillis()
 
-        // 1. Flux RSS officiel des nouveautés jw.org/fr
+        // 1. Flux RSS officiel des nouveautés jw.org
         runCatching {
-            val rssXml = executeGet(JW_FR_RSS_WHATS_NEW)
+            val rssXml = executeGet(rssWhatsNewUrl(lang), lang)
             if (!rssXml.isNullOrBlank()) {
                 parseRssFeed(rssXml, now).forEach { article ->
                     collected[article.url] = article
@@ -71,20 +98,20 @@ class JwOrgContentService(
             }
         }
 
-        // 2. Analyse des pages jw.org/fr et wol.jw.org/fr/wol/h/r30/lp-f pour compléter
+        // 2. Analyse des pages jw.org et wol.jw.org pour compléter
         if (collected.size < 10) {
             runCatching {
-                val jwHtml = executeGet(JW_FR_LIBRARY_URL) ?: executeGet(JW_FR_HOME_URL)
+                val jwHtml = executeGet(libraryUrl(lang), lang) ?: executeGet(homeUrl(lang), lang)
                 if (!jwHtml.isNullOrBlank()) {
-                    parseJwOrgHtmlLinks(jwHtml, now, baseUrl = "https://www.jw.org").forEach { article ->
+                    parseJwOrgHtmlLinks(jwHtml, now, baseUrl = "https://www.jw.org", lang = lang).forEach { article ->
                         collected.putIfAbsent(article.url, article)
                     }
                 }
             }
             runCatching {
-                val wolHtml = executeGet(WOL_FR_HOME_URL)
+                val wolHtml = executeGet(wolHomeUrl(lang), lang)
                 if (!wolHtml.isNullOrBlank()) {
-                    parseJwOrgHtmlLinks(wolHtml, now, baseUrl = WOL_FR_BASE_URL).forEach { article ->
+                    parseJwOrgHtmlLinks(wolHtml, now, baseUrl = WOL_FR_BASE_URL, lang = lang).forEach { article ->
                         collected.putIfAbsent(article.url, article)
                     }
                 }
@@ -94,16 +121,30 @@ class JwOrgContentService(
         if (collected.isNotEmpty()) {
             Result.success(collected.values.toList())
         } else {
-            Result.failure(IllegalStateException("Impossible de récupérer les flux jw.org / wol.jw.org pour le moment."))
+            Result.failure(
+                IllegalStateException(
+                    txt(
+                        "Impossible de récupérer les flux jw.org / wol.jw.org pour le moment.",
+                        "Unable to fetch jw.org / wol.jw.org feeds right now.",
+                        "No se pueden obtener los feeds de jw.org / wol.jw.org en este momento.",
+                        lang
+                    )
+                )
+            )
         }
     }
 
-    private fun executeGet(url: String): String? {
+    private fun executeGet(url: String, lang: AppLanguage = LanguagePreferences.currentLanguage): String? {
+        val acceptLang = when (lang) {
+            AppLanguage.FRENCH -> "fr-FR,fr;q=0.9"
+            AppLanguage.ENGLISH -> "en-US,en;q=0.9"
+            AppLanguage.SPANISH -> "es-ES,es;q=0.9"
+        }
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "Mozilla/5.0 (Android; CulteEtEtude/1.0) AppleWebKit/537.36")
             .header("Accept", "application/rss+xml, application/xml, text/html;q=0.9")
-            .header("Accept-Language", "fr-FR,fr;q=0.9")
+            .header("Accept-Language", acceptLang)
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -225,11 +266,13 @@ class JwOrgContentService(
     internal fun parseJwOrgHtmlLinks(
         html: String,
         timestamp: Long,
-        baseUrl: String = "https://www.jw.org"
+        baseUrl: String = "https://www.jw.org",
+        lang: AppLanguage = LanguagePreferences.currentLanguage
     ): List<JwArticleCacheEntity> {
         val result = mutableListOf<JwArticleCacheEntity>()
+        val langCode = lang.code
         val anchorRegex = Regex(
-            """<a[^>]+href=["'](/fr/(?:bibliotheque|la-bible-et-vous|temoins-de-jehovah)/[^"'#]+|/fr/wol/(?:d|library|lv|b|h|pc|dx)/[^"'#]+|https?://(?:www\.|wol\.)?jw\.org/fr/[^"'#]+)["'][^>]*>(.*?)</a>""",
+            """<a[^>]+href=["'](/$langCode/(?:bibliotheque|la-bible-et-vous|temoins-de-jehovah|library|bible-teachings|jehovahs-witnesses|biblioteca|ensenanzas-biblicas|testigos-de-jehova)/[^"'#]+|/$langCode/wol/(?:d|library|lv|b|h|pc|dx)/[^"'#]+|https?://(?:www\.|wol\.)?jw\.org/$langCode/[^"'#]+)["'][^>]*>(.*?)</a>""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
         anchorRegex.findAll(html).take(30).forEach { m ->
@@ -238,7 +281,7 @@ class JwOrgContentService(
             if (rawText.length in 10..140 && !path.contains("/mediaitems/")) {
                 val fullUrl = when {
                     path.startsWith("http", ignoreCase = true) -> path
-                    path.startsWith("/fr/wol/", ignoreCase = true) -> "$WOL_FR_BASE_URL$path"
+                    path.startsWith("/$langCode/wol/", ignoreCase = true) -> "$WOL_FR_BASE_URL$path"
                     else -> "${baseUrl.trimEnd('/')}$path"
                 }
                 val isWol = fullUrl.contains("wol.jw.org", ignoreCase = true)
@@ -248,7 +291,11 @@ class JwOrgContentService(
                         url = fullUrl,
                         title = rawText,
                         category = if (isWol && cat == "Article jw.org") "Bibliothèque WOL (wol.jw.org)" else cat,
-                        summary = if (isWol) "Ressource officielle wol.jw.org" else "Ressource officielle jw.org",
+                        summary = if (isWol) {
+                            txt("Ressource officielle wol.jw.org", "Official wol.jw.org resource", "Recurso oficial wol.jw.org", lang)
+                        } else {
+                            txt("Ressource officielle jw.org", "Official jw.org resource", "Recurso oficial jw.org", lang)
+                        },
                         publishedDate = "",
                         profileHint = inferProfileHint(rawText, cat),
                         fetchedAt = timestamp

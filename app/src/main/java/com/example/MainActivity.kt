@@ -80,6 +80,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -126,6 +127,13 @@ import com.example.data.repository.ServiceReportRepository
 import com.example.data.repository.StudyProgramRepository
 import com.example.data.repository.ThemeMaterialNoteRepository
 import com.example.data.repository.ThemeMaterialProgressRepository
+import com.example.i18n.AppDateLocalization
+import com.example.i18n.AppLanguage
+import com.example.i18n.L
+import com.example.i18n.LanguageMenuButton
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.txt
 import com.example.reminder.BibleReminderManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
@@ -159,7 +167,6 @@ import com.example.ui.study.EtudeIndividuelleViewModel
 import com.example.ui.study.NotesExportDialog
 import com.example.ui.study.StudyProgramViewModelFactory
 import com.example.ui.study.StudyRemindersCenterDialog
-import com.example.ui.study.StudyThemesSectionScreen
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.AmberSecondary
@@ -210,20 +217,28 @@ class MainActivity : ComponentActivity() {
     )
     handleIntentTab(intent)
     setContent {
+      LaunchedEffect(applicationContext) {
+        withContext(Dispatchers.IO) {
+          LanguagePreferences.getLanguage(applicationContext)
+        }
+      }
       val themeMode by ThemePreferences.themeModeFlow.collectAsStateWithLifecycle()
+      val appLanguage by LanguagePreferences.languageFlow.collectAsStateWithLifecycle()
       val systemDark = isSystemInDarkTheme()
       val isDarkTheme = when (themeMode) {
         AppThemeMode.LIGHT -> false
         AppThemeMode.DARK -> true
         AppThemeMode.SYSTEM -> systemDark
       }
-      MyApplicationTheme(darkTheme = isDarkTheme) {
-        AdaptiveWindowProvider {
-          RootAuthGate(
-            requestedTab = requestedTabState,
-            appCheckDebugToken = appCheckDebugTokenState,
-            onConsumedRequestedTab = { requestedTabState = -1 }
-          )
+      CompositionLocalProvider(LocalAppLanguage provides appLanguage) {
+        MyApplicationTheme(darkTheme = isDarkTheme) {
+          AdaptiveWindowProvider {
+            RootAuthGate(
+              requestedTab = requestedTabState,
+              appCheckDebugToken = appCheckDebugTokenState,
+              onConsumedRequestedTab = { requestedTabState = -1 }
+            )
+          }
         }
       }
     }
@@ -269,15 +284,15 @@ fun RootAuthGate(
     }
   }
 
-  val authDeps by produceState<Pair<FirebaseAuth, CredentialManager>?>(initialValue = null, appContext) {
+  val authReady by produceState<FirebaseAuth?>(initialValue = null, appContext) {
     value = withContext(Dispatchers.IO) {
       com.example.utils.configureAppCheck(appContext, appCheckDebugToken)
-      Firebase.auth to CredentialManager.create(appContext)
+      Firebase.auth
     }
   }
 
-  val deps = authDeps
-  if (deps == null) {
+  val auth = authReady
+  if (auth == null) {
     Box(
       modifier = Modifier
         .fillMaxSize()
@@ -289,27 +304,30 @@ fun RootAuthGate(
     return
   }
 
-  val (auth, credentialManager) = deps
+  val credentialManager = remember(context) { CredentialManager.create(context) }
   val currentUser by remember(auth) { auth.authStateFlow() }
     .collectAsStateWithLifecycle(initialValue = auth.currentUser)
 
   var isSigningIn by remember { mutableStateOf(false) }
+  var manualSignInStarted by remember { mutableStateOf(false) }
+  var cancelAttempts by remember { mutableIntStateOf(0) }
   var authError by remember { mutableStateOf<String?>(null) }
 
   LaunchedEffect(auth) {
     if (auth.currentUser == null) {
       androidx.compose.runtime.withFrameNanos { }
       delay(1100L)
-      if (auth.currentUser == null) {
+      if (auth.currentUser == null && !manualSignInStarted && !isSigningIn) {
         AuthManager.attemptAutoSignIn(
           context = context,
           credentialManager = credentialManager,
           onAuthSuccess = {
             isSigningIn = false
             authError = null
+            cancelAttempts = 0
           },
           onUnauthenticated = {
-            isSigningIn = false
+            // Ne pas écraser isSigningIn si l'utilisateur a cliqué entre-temps
           },
           scope = scope
         )
@@ -322,7 +340,9 @@ fun RootAuthGate(
     SignInScreen(
       isSigningIn = isSigningIn,
       errorMessage = authError,
+      onDismissError = { authError = null },
       onGoogleSignInClick = {
+        manualSignInStarted = true
         isSigningIn = true
         authError = null
         AuthManager.onGoogleSignInClicked(
@@ -331,13 +351,21 @@ fun RootAuthGate(
           onAuthSuccess = {
             isSigningIn = false
             authError = null
+            cancelAttempts = 0
           },
           onAuthError = { msg ->
             isSigningIn = false
             authError = msg
+            cancelAttempts = 0
           },
-          onAuthCancelled = {
+          onAuthCancelled = { diagnostic ->
             isSigningIn = false
+            cancelAttempts += 1
+            authError = diagnostic ?: if (cancelAttempts >= 2) {
+              AuthManager.publishedSignInDiagnosticMessage()
+            } else {
+              null
+            }
           },
           scope = scope
         )
@@ -407,8 +435,8 @@ fun AuthenticatedAppContainer(
         }
       }
 
-      // Pré-chauffer uniquement le catalogue d'étude hors thread UI (sans charger la liste biblique complète au démarrage)
-      com.example.data.local.StudyMaterialsCatalog.warmUp()
+      // Garantir l'initialisation sur la semaine du lancement sans thématiques pré-ajoutées
+      studyRepo.ensureHorizonSeeded(appContext)
 
       PreparedAppDeps(
         database = db,
@@ -469,12 +497,21 @@ fun AuthenticatedAppContainer(
     }
   }
 
+  val appLanguage = LocalAppLanguage.current
+
   if (authFamilyState.isLoadingProfile) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         CircularProgressIndicator()
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Chargement de votre programme…", style = MaterialTheme.typography.bodyMedium)
+        Text(
+          text = L(
+            "Chargement de votre programme…",
+            "Loading your program…",
+            "Cargando tu programa…"
+          ),
+          style = MaterialTheme.typography.bodyMedium
+        )
       }
     }
     return
@@ -537,10 +574,10 @@ fun AuthenticatedAppContainer(
     vm
   }
 
-  // 0 = Culte familial, 1 = Étude perso, 2 = Service, 3 = Plan Biblique, 4 = Agenda & Stats, 5 = Thèmes & Matières
+  // 0 = Culte familial, 1 = Étude perso, 2 = Service, 3 = Plan Biblique, 4 = Agenda & Stats
   var selectedNavigationIndex by rememberSaveable { mutableIntStateOf(0) }
   LaunchedEffect(requestedTab) {
-    if (requestedTab in 0..5) {
+    if (requestedTab in 0..4) {
       selectedNavigationIndex = requestedTab
       onConsumedRequestedTab()
     }
@@ -574,12 +611,12 @@ fun AuthenticatedAppContainer(
   }
 
   val adaptiveInfo = LocalAdaptiveWindowInfo.current
-  val destinations = remember {
+  val destinations = remember(appLanguage) {
     listOf(
       AppNavDestination(
         index = 0,
-        shortLabel = "Culte",
-        fullLabel = "Culte familial",
+        shortLabel = txt("Culte", "Worship", "Adoración", appLanguage),
+        fullLabel = txt("Culte familial", "Family Worship", "Adoración en familia", appLanguage),
         shortcutHint = "Alt+1",
         selectedIcon = Icons.Filled.FamilyRestroom,
         unselectedIcon = Icons.Outlined.FamilyRestroom,
@@ -587,8 +624,8 @@ fun AuthenticatedAppContainer(
       ),
       AppNavDestination(
         index = 1,
-        shortLabel = "Étude",
-        fullLabel = "Étude individuelle",
+        shortLabel = txt("Étude", "Study", "Estudio", appLanguage),
+        fullLabel = txt("Étude individuelle", "Personal Study", "Estudio personal", appLanguage),
         shortcutHint = "Alt+2",
         selectedIcon = Icons.Filled.AutoStories,
         unselectedIcon = Icons.Outlined.AutoStories,
@@ -596,8 +633,8 @@ fun AuthenticatedAppContainer(
       ),
       AppNavDestination(
         index = 2,
-        shortLabel = "Service",
-        fullLabel = "Rapport de service",
+        shortLabel = txt("Service", "Ministry", "Servicio", appLanguage),
+        fullLabel = txt("Rapport de service", "Ministry Report", "Informe de servicio", appLanguage),
         shortcutHint = "Alt+3",
         selectedIcon = Icons.Filled.AccessTime,
         unselectedIcon = Icons.Outlined.AccessTime,
@@ -605,8 +642,8 @@ fun AuthenticatedAppContainer(
       ),
       AppNavDestination(
         index = 3,
-        shortLabel = "Bible",
-        fullLabel = "Plan de lecture",
+        shortLabel = txt("Bible", "Bible", "Biblia", appLanguage),
+        fullLabel = txt("Plan de lecture", "Reading Plan", "Plan de lectura", appLanguage),
         shortcutHint = "Alt+4",
         selectedIcon = Icons.AutoMirrored.Filled.MenuBook,
         unselectedIcon = Icons.AutoMirrored.Outlined.MenuBook,
@@ -614,21 +651,12 @@ fun AuthenticatedAppContainer(
       ),
       AppNavDestination(
         index = 4,
-        shortLabel = "Agenda",
-        fullLabel = "Agenda & Stats",
+        shortLabel = txt("Agenda", "Agenda", "Agenda", appLanguage),
+        fullLabel = txt("Agenda & Stats", "Calendar & Stats", "Agenda y Estadísticas", appLanguage),
         shortcutHint = "Alt+5",
         selectedIcon = Icons.Filled.CalendarMonth,
         unselectedIcon = Icons.Outlined.CalendarMonth,
         testTag = "nav_item_agenda_stats"
-      ),
-      AppNavDestination(
-        index = 5,
-        shortLabel = "Thèmes",
-        fullLabel = "Thèmes & Matières",
-        shortcutHint = "Alt+6",
-        selectedIcon = Icons.AutoMirrored.Filled.LibraryBooks,
-        unselectedIcon = Icons.AutoMirrored.Outlined.LibraryBooks,
-        testTag = "nav_item_themes_catalog"
       )
     )
   }
@@ -653,7 +681,6 @@ fun AuthenticatedAppContainer(
         Key.Three, Key.NumPad3 -> { selectedNavigationIndex = 2; showFamilyProfileConfig = false; true }
         Key.Four, Key.NumPad4 -> { selectedNavigationIndex = 3; showFamilyProfileConfig = false; true }
         Key.Five, Key.NumPad5 -> { selectedNavigationIndex = 4; showFamilyProfileConfig = false; true }
-        Key.Six, Key.NumPad6 -> { selectedNavigationIndex = 5; showFamilyProfileConfig = false; true }
         else -> false
       }
     } else {
@@ -662,12 +689,23 @@ fun AuthenticatedAppContainer(
   }
 
   if (showFamilyProfileConfig) {
+    val bibleVmForSettings = getBibleViewModel()
+    val bibleUiStateForSettings by bibleVmForSettings.uiState.collectAsStateWithLifecycle()
     Box(modifier = Modifier.fillMaxSize().then(keyboardShortcutModifier)) {
       FamilyProfileConfigScreen(
         userProfile = profile,
         familyHousehold = authFamilyState.familyHousehold,
         isAdmin = authFamilyState.isAdmin,
         isSaving = authFamilyState.isSaving,
+        biblePlanConfig = bibleUiStateForSettings.planConfig,
+        onSaveBiblePlanConfig = { duration, order, startToday ->
+          bibleVmForSettings.updateBiblePlan(
+            duration = duration,
+            order = order,
+            startToday = startToday
+          )
+        },
+        onOpenReminders = { showGlobalRemindersDialog = true },
         onNavigateBack = { showFamilyProfileConfig = false },
         onSaveComposition = { familyName, familyType, childrenAges ->
           authFamilyViewModel.updateFamilyComposition(familyName, familyType, childrenAges)
@@ -681,13 +719,19 @@ fun AuthenticatedAppContainer(
           onSignOut()
         },
         backupRestoreContent = {
-          val bibleVm = getBibleViewModel()
           BackupRestoreCard(
             database = database,
             currentUid = uid,
-            onBackupRestored = { bibleVm.reloadFromPreferences() }
+            onBackupRestored = { bibleVmForSettings.reloadFromPreferences() }
           )
         }
+      )
+    }
+    if (showGlobalRemindersDialog) {
+      StudyRemindersCenterDialog(
+        isOpen = true,
+        initialFocusType = StudyReminderType.PERSONAL_STUDY,
+        onClose = { showGlobalRemindersDialog = false }
       )
     }
     if (showAdminModerationDialog) {
@@ -737,23 +781,40 @@ fun AuthenticatedAppContainer(
         familySessions = familyUiState.allSessions,
         personalSessions = personalUiState.allSessions,
         onInsertIntoSession = { targetProfile, session, idea ->
+          val titleDisplay = idea.localizedTitle(appLanguage)
+          val dateDisplay = AppDateLocalization.formatShortDateFromIso(
+            session.mondayDateIso,
+            session.mondayDateShortFr,
+            appLanguage
+          )
           if (targetProfile == StudyProgramSeedData.PROFILE_PERSONAL) {
             etudeIndividuelleViewModel.applyThemeToSession(session, idea)
             Toast.makeText(
               context,
-              "Thème « ${idea.title} » inséré en Étude individuelle (${session.mondayDateShortFr})",
+              txt(
+                "Thème « $titleDisplay » inséré en Étude individuelle ($dateDisplay)",
+                "Topic \"$titleDisplay\" added to Personal Study ($dateDisplay)",
+                "Tema «$titleDisplay» añadido a Estudio personal ($dateDisplay)",
+                appLanguage
+              ),
               Toast.LENGTH_SHORT
             ).show()
           } else {
             culteFamilialViewModel.applyThemeToSession(session, idea)
             Toast.makeText(
               context,
-              "Thème « ${idea.title} » inséré en Culte familial (${session.mondayDateShortFr})",
+              txt(
+                "Thème « $titleDisplay » inséré en Culte familial ($dateDisplay)",
+                "Topic \"$titleDisplay\" added to Family Worship ($dateDisplay)",
+                "Tema «$titleDisplay» añadido a Adoración en familia ($dateDisplay)",
+                appLanguage
+              ),
               Toast.LENGTH_SHORT
             ).show()
           }
         },
         onInsertOnNewDate = { targetProfile, year, monthZero, day, idea ->
+          val titleDisplay = idea.localizedTitle(appLanguage)
           if (targetProfile == StudyProgramSeedData.PROFILE_PERSONAL) {
             etudeIndividuelleViewModel.insertThemeOnDate(idea, year, monthZero, day)
           } else {
@@ -761,7 +822,12 @@ fun AuthenticatedAppContainer(
           }
           Toast.makeText(
             context,
-            "Thème « ${idea.title} » planifié dans votre calendrier",
+            txt(
+              "Thème « $titleDisplay » planifié dans votre calendrier",
+              "Topic \"$titleDisplay\" scheduled in your calendar",
+              "Tema «$titleDisplay» programado en tu calendario",
+              appLanguage
+            ),
             Toast.LENGTH_SHORT
           ).show()
         },
@@ -773,7 +839,12 @@ fun AuthenticatedAppContainer(
           )
           Toast.makeText(
             context,
-            "Thème « ${idea.title} » ajouté aux Thèmes d'étude (${category.labelFr})",
+            txt(
+              "Thème « ${idea.localizedTitle(appLanguage)} » ajouté aux Thèmes d'étude (${category.localizedLabel(appLanguage)})",
+              "Topic \"${idea.localizedTitle(appLanguage)}\" added to Study Topics (${category.localizedLabel(appLanguage)})",
+              "Tema «${idea.localizedTitle(appLanguage)}» añadido a Temas de estudio (${category.localizedLabel(appLanguage)})",
+              appLanguage
+            ),
             Toast.LENGTH_SHORT
           ).show()
         },
@@ -781,15 +852,16 @@ fun AuthenticatedAppContainer(
           showJwOrgAgentScreen = false
           selectedNavigationIndex = if (targetProfile == StudyProgramSeedData.PROFILE_PERSONAL) 1 else 0
         },
-        onNavigateToThemes = {
-          showJwOrgAgentScreen = false
-          selectedNavigationIndex = 5
-        },
         onApplyToFamily = { idea ->
           culteFamilialViewModel.applySuggestedThemeToNextSession(idea)
           Toast.makeText(
             context,
-            "Thème « ${idea.title} » appliqué au prochain Culte familial",
+            txt(
+              "Thème « ${idea.localizedTitle(appLanguage)} » appliqué au prochain Culte familial",
+              "Topic \"${idea.localizedTitle(appLanguage)}\" applied to next Family Worship",
+              "Tema «${idea.localizedTitle(appLanguage)}» aplicado a la próxima Adoración en familia",
+              appLanguage
+            ),
             Toast.LENGTH_SHORT
           ).show()
           showJwOrgAgentScreen = false
@@ -799,7 +871,12 @@ fun AuthenticatedAppContainer(
           etudeIndividuelleViewModel.applySuggestedThemeToNextSession(idea)
           Toast.makeText(
             context,
-            "Thème « ${idea.title} » appliqué à la prochaine Étude individuelle",
+            txt(
+              "Thème « ${idea.localizedTitle(appLanguage)} » appliqué à la prochaine Étude individuelle",
+              "Topic \"${idea.localizedTitle(appLanguage)}\" applied to next Personal Study",
+              "Tema «${idea.localizedTitle(appLanguage)}» aplicado al próximo Estudio personal",
+              appLanguage
+            ),
             Toast.LENGTH_SHORT
           ).show()
           showJwOrgAgentScreen = false
@@ -843,75 +920,16 @@ fun AuthenticatedAppContainer(
         viewModel = getBibleViewModel(),
         modifier = contentModifier
       )
-      4 -> AgendaAndStatsScreen(
-        viewModel = getBibleViewModel(),
-        studyRepository = studyRepository,
-        modifier = contentModifier
-      )
-      5 -> {
-        val etudeIndividuelleViewModel = getEtudeIndividuelleViewModel()
-        val readMaterials by themeProgressRepository.readMaterials.collectAsStateWithLifecycle(initialValue = emptyList())
-        val readMaterialKeys = remember(readMaterials) { readMaterials.map { it.materialKey }.toSet() }
-        val materialNotes by themeNoteRepository.notesByMaterialKey.collectAsStateWithLifecycle(initialValue = emptyMap())
-        val customThemes by studyRepository.getCustomStudyThemes().collectAsStateWithLifecycle(initialValue = emptyList())
-        val customEntries = remember(customThemes) { customThemes.map { it.toStudyMaterialEntry() } }
-        StudyThemesSectionScreen(
-          customEntries = customEntries,
-          onDeleteCustomTheme = { themeId ->
-            scope.launch {
-              studyRepository.deleteCustomStudyTheme(themeId)
-            }
-            Toast.makeText(
-              context,
-              "Thème personnalisé retiré de la liste",
-              Toast.LENGTH_SHORT
-            ).show()
-          },
-          readMaterialKeys = readMaterialKeys,
-          readMaterials = readMaterials,
-          materialNotes = materialNotes,
-        onToggleMaterialRead = { entry, index, link ->
-          scope.launch {
-            themeProgressRepository.toggleMaterialRead(entry, index, link)
-          }
-        },
-        onToggleThemeAllRead = { entry, isRead ->
-          scope.launch {
-            themeProgressRepository.setThemeAllMaterialsRead(entry, isRead)
-          }
-        },
-        onSaveMaterialNote = { entry, index, link, noteContent ->
-          scope.launch {
-            themeNoteRepository.saveNote(entry, index, link, noteContent)
-          }
-        },
-        onDeleteMaterialNote = { materialKey ->
-          scope.launch {
-            themeNoteRepository.deleteNote(materialKey)
-          }
-        },
-        onOpenDailyReminderSettings = { showGlobalRemindersDialog = true },
-        onOpenNotesExport = { showNotesExportDialog = true },
-        onOpenJwOrgAgent = { openJwOrgAgent(JwAgentStudyMode.BOTH) },
-        onApplyToFamily = { idea ->
-          culteFamilialViewModel.applySuggestedThemeToNextSession(idea)
-          Toast.makeText(
-            context,
-            "Thème « ${idea.title} » appliqué au prochain Culte familial",
-            Toast.LENGTH_SHORT
-          ).show()
-          selectedNavigationIndex = 0
-        },
-        onApplyToPersonal = { idea ->
-          etudeIndividuelleViewModel.applySuggestedThemeToNextSession(idea)
-          Toast.makeText(
-            context,
-            "Thème « ${idea.title} » appliqué à la prochaine Étude individuelle",
-            Toast.LENGTH_SHORT
-          ).show()
-          selectedNavigationIndex = 1
-        },
-        modifier = contentModifier
+      4 -> {
+        val googleCalendarViewModel: com.example.calendar.GoogleCalendarSyncViewModel = viewModel(
+          key = "gcal_$uid",
+          factory = com.example.calendar.GoogleCalendarSyncViewModelFactory(appContext, uid)
+        )
+        AgendaAndStatsScreen(
+          viewModel = getBibleViewModel(),
+          studyRepository = studyRepository,
+          googleCalendarViewModel = googleCalendarViewModel,
+          modifier = contentModifier
         )
       }
     }
@@ -1045,10 +1063,11 @@ fun AuthenticatedAppContainer(
                 modifier = Modifier
                   .padding(top = 6.dp)
                   .desktopPointerHover()
+                  .testTag("rail_settings_button")
               ) {
                 Icon(
-                  imageVector = Icons.Default.FamilyRestroom,
-                  contentDescription = "Profil familial",
+                  imageVector = Icons.Outlined.Settings,
+                  contentDescription = L("Paramètres (4 situations)", "Settings (4 situations)", "Ajustes (4 situaciones)"),
                   tint = MaterialTheme.colorScheme.primary
                 )
               }
@@ -1186,7 +1205,7 @@ fun AuthenticatedAppContainer(
       isOpen = true,
       initialFocusType = when (selectedNavigationIndex) {
         0 -> StudyReminderType.FAMILY_WORSHIP
-        1, 5 -> StudyReminderType.PERSONAL_STUDY
+        1 -> StudyReminderType.PERSONAL_STUDY
         else -> null
       },
       onClose = { showGlobalRemindersDialog = false }
@@ -1292,13 +1311,13 @@ private fun DesktopPermanentSidebar(
           Spacer(modifier = Modifier.width(10.dp))
           Column {
             Text(
-              text = "Culte & Étude",
+              text = L("Culte & Étude", "Worship & Study", "Adoración y Estudio"),
               style = MaterialTheme.typography.titleSmall,
               fontWeight = FontWeight.ExtraBold,
               color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-              text = "Tablette & Bureau",
+              text = L("Tablette & Bureau", "Tablet & Desktop", "Tableta y Escritorio"),
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.primary,
               fontWeight = FontWeight.SemiBold
@@ -1373,7 +1392,7 @@ private fun DesktopPermanentSidebar(
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = userDisplayName.ifBlank { "Mon foyer" },
+                text = userDisplayName.ifBlank { L("Mon foyer", "My household", "Mi hogar") },
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -1406,7 +1425,14 @@ private fun DesktopPermanentSidebar(
             modifier = Modifier.size(16.dp)
           )
           Spacer(modifier = Modifier.width(6.dp))
-          Text(if (isDarkTheme) "Passer en mode clair" else "Passer en mode sombre", fontSize = 12.sp)
+          Text(
+            text = if (isDarkTheme) {
+              L("Passer en mode clair", "Switch to light mode", "Cambiar a modo claro")
+            } else {
+              L("Passer en mode sombre", "Switch to dark mode", "Cambiar a modo oscuro")
+            },
+            fontSize = 12.sp
+          )
         }
 
         OutlinedButton(
@@ -1418,7 +1444,7 @@ private fun DesktopPermanentSidebar(
         ) {
           Icon(Icons.Outlined.Notifications, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(6.dp))
-          Text("Rappels locaux", fontSize = 12.sp)
+          Text(L("Rappels locaux", "Local reminders", "Recordatorios locales"), fontSize = 12.sp)
         }
 
         Surface(
@@ -1441,7 +1467,11 @@ private fun DesktopPermanentSidebar(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Raccourcis Alt+1..5 · Échap",
+              text = L(
+                "Raccourcis Alt+1..5 · Échap",
+                "Shortcuts Alt+1..5 · Esc",
+                "Atajos Alt+1..5 · Esc"
+              ),
               style = MaterialTheme.typography.labelSmall,
               fontSize = 10.5.sp,
               color = if (networkStatus.isOnline) ForestGreenOnContainer else AmberOnContainer
@@ -1531,8 +1561,9 @@ private fun AppGlobalConnectivityHeader(
             }
             Spacer(modifier = Modifier.width(6.dp))
           }
+          val appTitle = L("Culte & Étude", "Worship & Study", "Adoración y Estudio")
           Text(
-            text = if (showBrandTitle) "Culte & Étude" else (currentSectionTitle ?: "Culte & Étude"),
+            text = if (showBrandTitle) appTitle else (currentSectionTitle ?: appTitle),
             style = if (compactTopBar) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.primary,
@@ -1543,7 +1574,7 @@ private fun AppGlobalConnectivityHeader(
 
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(if (compactTopBar) 0.dp else 4.dp)
+          horizontalArrangement = Arrangement.spacedBy(if (compactTopBar) 2.dp else 4.dp)
         ) {
           // Pilule claire d'état En-ligne / Hors-ligne & Synchronisation Room
           Surface(
@@ -1556,7 +1587,7 @@ private fun AppGlobalConnectivityHeader(
           ) {
             Row(
               modifier = Modifier.padding(
-                horizontal = if (compactTopBar) 8.dp else 10.dp,
+                horizontal = if (compactTopBar) 7.dp else 10.dp,
                 vertical = 5.dp
               ),
               verticalAlignment = Alignment.CenterVertically
@@ -1566,10 +1597,14 @@ private fun AppGlobalConnectivityHeader(
                   .size(7.dp)
                   .background(accentColor, CircleShape)
               )
-              Spacer(modifier = Modifier.width(5.dp))
+              Spacer(modifier = Modifier.width(4.dp))
               Icon(
                 imageVector = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff,
-                contentDescription = if (isOnline) "Mode connecté" else "Mode hors-ligne",
+                contentDescription = if (isOnline) {
+                  L("Mode connecté", "Online mode", "Modo conectado")
+                } else {
+                  L("Mode hors-ligne", "Offline mode", "Modo sin conexión")
+                },
                 tint = pillFg,
                 modifier = Modifier.size(14.dp)
               )
@@ -1579,20 +1614,20 @@ private fun AppGlobalConnectivityHeader(
                   if (isOnline) {
                     when (networkStatus.transport) {
                       ConnectivityTransport.WIFI -> "Wi-Fi"
-                      ConnectivityTransport.CELLULAR -> "Mobile"
-                      else -> "En ligne"
+                      ConnectivityTransport.CELLULAR -> L("Mobile", "Mobile", "Móvil")
+                      else -> L("En ligne", "Online", "En línea")
                     }
                   } else {
-                    "Hors-ligne"
+                    L("Hors-ligne", "Offline", "Sin red")
                   }
                 } else if (isOnline) {
                   when (networkStatus.transport) {
-                    ConnectivityTransport.WIFI -> "Connecté (Wi-Fi) · Sync active"
-                    ConnectivityTransport.CELLULAR -> "Connecté (Mobile) · Sync active"
-                    else -> "Connecté · Sync Room active"
+                    ConnectivityTransport.WIFI -> L("Connecté (Wi-Fi) · Sync active", "Connected (Wi-Fi) · Sync active", "Conectado (Wi-Fi) · Sinc. activa")
+                    ConnectivityTransport.CELLULAR -> L("Connecté (Mobile) · Sync active", "Connected (Mobile) · Sync active", "Conectado (Móvil) · Sinc. activa")
+                    else -> L("Connecté · Sync Room active", "Connected · Room Sync active", "Conectado · Sinc. Room activa")
                   }
                 } else {
-                  "Hors-ligne · Cache Room actif"
+                  L("Hors-ligne · Cache Room actif", "Offline · Room cache active", "Sin conexión · Caché Room activa")
                 },
                 style = MaterialTheme.typography.labelSmall,
                 fontSize = 11.sp,
@@ -1604,19 +1639,25 @@ private fun AppGlobalConnectivityHeader(
             }
           }
 
+          LanguageMenuButton(compact = compactTopBar)
+
           IconButton(
             onClick = onToggleThemeMode,
             modifier = Modifier
               .minimumInteractiveComponentSize()
-              .size(36.dp)
+              .size(34.dp)
               .desktopPointerHover()
               .testTag("theme_mode_toggle_button")
           ) {
             Icon(
               imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-              contentDescription = if (isDarkTheme) "Activer le mode clair" else "Activer le mode sombre",
+              contentDescription = if (isDarkTheme) {
+                L("Activer le mode clair", "Enable light mode", "Activar modo claro")
+              } else {
+                L("Activer le mode sombre", "Enable dark mode", "Activar modo oscuro")
+              },
               tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(20.dp)
+              modifier = Modifier.size(19.dp)
             )
           }
 
@@ -1624,15 +1665,15 @@ private fun AppGlobalConnectivityHeader(
             onClick = onOpenJwOrgAgent,
             modifier = Modifier
               .minimumInteractiveComponentSize()
-              .size(36.dp)
+              .size(34.dp)
               .desktopPointerHover()
               .testTag("global_jw_agent_button")
           ) {
             Icon(
               imageVector = Icons.Default.AutoAwesome,
-              contentDescription = "Agent jw.org",
+              contentDescription = L("Agent jw.org", "jw.org Assistant", "Asistente jw.org"),
               tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(20.dp)
+              modifier = Modifier.size(19.dp)
             )
           }
 
@@ -1640,15 +1681,15 @@ private fun AppGlobalConnectivityHeader(
             onClick = onOpenReminders,
             modifier = Modifier
               .minimumInteractiveComponentSize()
-              .size(36.dp)
+              .size(34.dp)
               .desktopPointerHover()
               .testTag("global_notifications_button")
           ) {
             Icon(
               imageVector = if (hasAnyReminderActive) Icons.Default.NotificationsActive else Icons.Outlined.Notifications,
-              contentDescription = "Notifications locales d'étude",
+              contentDescription = L("Notifications locales d'étude", "Local study reminders", "Recordatorios locales de estudio"),
               tint = if (hasAnyReminderActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(20.dp)
+              modifier = Modifier.size(19.dp)
             )
           }
 
@@ -1656,15 +1697,15 @@ private fun AppGlobalConnectivityHeader(
             onClick = onOpenSettings,
             modifier = Modifier
               .minimumInteractiveComponentSize()
-              .size(36.dp)
+              .size(34.dp)
               .desktopPointerHover()
               .testTag("global_settings_button")
           ) {
             Icon(
               imageVector = Icons.Outlined.Settings,
-              contentDescription = "Paramètres et profil de prédication",
+              contentDescription = L("Paramètres (4 situations)", "Settings (4 situations)", "Ajustes (4 situaciones)"),
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(20.dp)
+              modifier = Modifier.size(19.dp)
             )
           }
         }
@@ -1690,7 +1731,11 @@ private fun AppGlobalConnectivityHeader(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Hors connexion : vos modifications sont enregistrées localement dans Room et seront synchronisées au retour du réseau.",
+              text = L(
+                "Hors connexion : vos modifications sont enregistrées localement dans Room et seront synchronisées au retour du réseau.",
+                "Offline: your changes are saved locally in Room and will sync once the connection returns.",
+                "Sin conexión: tus cambios se guardan localmente en Room y se sincronizarán al volver la red."
+              ),
               style = MaterialTheme.typography.labelSmall,
               fontSize = 10.5.sp,
               color = AmberOnContainer,
@@ -1713,6 +1758,7 @@ private fun RoomSyncDetailsDialog(
   onDismiss: () -> Unit
 ) {
   val isOnline = networkStatus.isOnline
+  val lang = LocalAppLanguage.current
   AlertDialog(
     onDismissRequest = onDismiss,
     icon = {
@@ -1725,7 +1771,11 @@ private fun RoomSyncDetailsDialog(
     },
     title = {
       Text(
-        text = if (isOnline) "Connexion active & Synchronisation" else "Mode hors-ligne (Cache Room)",
+        text = if (isOnline) {
+          L("Connexion active & Synchronisation", "Active Connection & Sync", "Conexión activa y Sincronización")
+        } else {
+          L("Mode hors-ligne (Cache Room)", "Offline Mode (Room Cache)", "Modo sin conexión (Caché Room)")
+        },
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold
       )
@@ -1739,9 +1789,17 @@ private fun RoomSyncDetailsDialog(
         ) {
           Text(
             text = if (isOnline) {
-              "État réseau : ${networkStatus.labelFr}. La synchronisation bidirectionnelle avec le Cloud et les articles jw.org est opérationnelle."
+              L(
+                "État réseau : ${networkStatus.localizedLabel(lang)}. La synchronisation bidirectionnelle avec le Cloud et les articles jw.org est opérationnelle.",
+                "Network status: ${networkStatus.localizedLabel(lang)}. Two-way cloud sync and jw.org articles are active.",
+                "Estado de red: ${networkStatus.localizedLabel(lang)}. La sincronización bidireccional con la nube y los artículos de jw.org está activa."
+              )
             } else {
-              "État réseau : Hors-ligne. Aucune connexion Internet détectée."
+              L(
+                "État réseau : Hors-ligne. Aucune connexion Internet détectée.",
+                "Network status: Offline. No Internet connection detected.",
+                "Estado de red: Sin conexión. No se detectó conexión a Internet."
+              )
             },
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
@@ -1750,11 +1808,19 @@ private fun RoomSyncDetailsDialog(
           )
         }
         Text(
-          text = "• Base locale Room : votre Plan biblique, vos programmes d'étude (Culte familial & Étude individuelle), vos articles jw.org en cache et vos notes sont toujours disponibles sans connexion.",
+          text = L(
+            "• Base locale Room : votre Plan biblique, vos programmes d'étude (Culte familial & Étude individuelle), vos articles jw.org en cache et vos notes sont toujours disponibles sans connexion.",
+            "• Local Room database: your Bible reading plan, study programs (Family Worship & Personal Study), cached jw.org articles, and notes are always available offline.",
+            "• Base local Room: tu Plan bíblico, tus programas de estudio (Adoración en familia y Estudio personal), artículos en caché y notas siguen disponibles sin conexión."
+          ),
           style = MaterialTheme.typography.bodySmall
         )
         Text(
-          text = "• Synchronisation : dès que vous êtes connecté, vos mises à jour sont enregistrées localement dans Room puis répliquées vers votre foyer et votre espace privé Cloud.",
+          text = L(
+            "• Synchronisation : dès que vous êtes connecté, vos mises à jour sont enregistrées localement dans Room puis répliquées vers votre foyer et votre espace privé Cloud.",
+            "• Sync: once connected, updates are saved locally in Room and synced to your household and private Cloud space.",
+            "• Sincronización: al conectarte, tus cambios se guardan en Room y se sincronizan con tu hogar y tu espacio privado en la nube."
+          ),
           style = MaterialTheme.typography.bodySmall
         )
         OutlinedButton(
@@ -1771,13 +1837,13 @@ private fun RoomSyncDetailsDialog(
             modifier = Modifier.size(18.dp)
           )
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Créer / charger une sauvegarde")
+          Text(L("Créer / charger une sauvegarde", "Create / load a backup", "Crear / cargar una copia"))
         }
       }
     },
     confirmButton = {
       Button(onClick = onDismiss) {
-        Text("Compris")
+        Text(L("Compris", "Got it", "Entendido"))
       }
     }
   )

@@ -1,6 +1,9 @@
 package com.example.data.remote
 
 import com.example.data.local.StudyThemeIdea
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
@@ -37,6 +40,40 @@ enum class FamilyType(
         subtitleFr = "Complète les thèmes bibliques variés avec des pistes pratiques selon l'âge des enfants",
         supportsChildren = true
     );
+
+    fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        SINGLE -> txt("Célibataire", "Single", "Soltero/a", lang)
+        COUPLE -> txt("Couple seul", "Couple", "Pareja sin hijos", lang)
+        COUPLE_WITH_CHILDREN -> txt("Couple avec enfant(s)", "Couple with child(ren)", "Pareja con hijos", lang)
+        SINGLE_PARENT -> txt("Parent seul avec enfant(s)", "Single parent with child(ren)", "Padre/madre solo con hijos", lang)
+    }
+
+    fun localizedSubtitle(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        SINGLE -> txt(
+            subtitleFr,
+            "Enriches the varied program with ideas for spiritual growth and ministry",
+            "Enriquece el programa con ideas para el crecimiento espiritual y el servicio",
+            lang
+        )
+        COUPLE -> txt(
+            subtitleFr,
+            "Enriches the varied program with ideas for marital unity and shared goals",
+            "Enriquece el programa con ideas sobre la unidad conyugal y metas juntos",
+            lang
+        )
+        COUPLE_WITH_CHILDREN -> txt(
+            subtitleFr,
+            "Complements varied Bible topics with activities adapted to your children's ages",
+            "Completa los temas bíblicos con talleres adaptados a la edad de sus hijos",
+            lang
+        )
+        SINGLE_PARENT -> txt(
+            subtitleFr,
+            "Complements varied Bible topics with practical ideas for your children's ages",
+            "Completa los temas bíblicos con ideas prácticas según la edad de sus hijos",
+            lang
+        )
+    }
 
     companion object {
         fun fromCode(code: String?): FamilyType =
@@ -79,7 +116,48 @@ enum class ServiceProfileCategory(
         labelFr = "Missionnaire",
         descriptionFr = "90h ou 100h par mois (1 080h ou 1 200h sur l'année)",
         defaultProfile = ServiceProfile.MISSIONARY_100
-    )
+    );
+
+    fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        PUBLISHER -> txt("Proclamateur", "Publisher", "Publicador", lang)
+        AUXILIARY_PIONEER -> txt("Pionnier auxiliaire", "Auxiliary Pioneer", "Precursor auxiliar", lang)
+        REGULAR_PIONEER -> txt("Pionnier permanent", "Regular Pioneer", "Precursor regular", lang)
+        SPECIAL_PIONEER -> txt("Pionnier spécial", "Special Pioneer", "Precursor especial", lang)
+        MISSIONARY -> txt("Missionnaire", "Missionary", "Misionero", lang)
+    }
+
+    fun localizedDescription(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        PUBLISHER -> txt(
+            descriptionFr,
+            "Flexible tracking without a fixed monthly or annual hour goal",
+            "Seguimiento libre sin meta mensual ni anual fija de horas",
+            lang
+        )
+        AUXILIARY_PIONEER -> txt(
+            descriptionFr,
+            "Monthly goal of your choice (15h or 30h), no annual goal",
+            "Compromiso mensual a elegir (15h o 30h), sin meta anual",
+            lang
+        )
+        REGULAR_PIONEER -> txt(
+            descriptionFr,
+            "50h per month, or 600h calculated automatically over the year",
+            "50h al mes, es decir 600h calculadas automáticamente al año",
+            lang
+        )
+        SPECIAL_PIONEER -> txt(
+            descriptionFr,
+            "90h or 100h per month (1,080h or 1,200h per year)",
+            "90h o 100h al mes (1.080h o 1.200h al año)",
+            lang
+        )
+        MISSIONARY -> txt(
+            descriptionFr,
+            "90h or 100h per month (1,080h or 1,200h per year)",
+            "90h o 100h al mes (1.080h o 1.200h al año)",
+            lang
+        )
+    }
 }
 
 enum class ServiceProfile(
@@ -120,6 +198,33 @@ enum class ServiceProfile(
             else -> "~${(monthlyGoalHours / 4.33).toInt()}h / sem."
         }
 
+    fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        PUBLISHER -> txt("Proclamateur", "Publisher", "Publicador", lang)
+        AUX_15 -> txt("Pionnier auxiliaire (15h)", "Auxiliary Pioneer (15h)", "Precursor auxiliar (15h)", lang)
+        AUX_30 -> txt("Pionnier auxiliaire (30h)", "Auxiliary Pioneer (30h)", "Precursor auxiliar (30h)", lang)
+        REGULAR_50 -> txt("Pionnier permanent (50h)", "Regular Pioneer (50h)", "Precursor regular (50h)", lang)
+        SPECIAL_90 -> txt("Pionnier spécial (90h)", "Special Pioneer (90h)", "Precursor especial (90h)", lang)
+        SPECIAL_100 -> txt("Pionnier spécial (100h)", "Special Pioneer (100h)", "Precursor especial (100h)", lang)
+        MISSIONARY_90 -> txt("Missionnaire (90h)", "Missionary (90h)", "Misionero (90h)", lang)
+        MISSIONARY_100 -> txt("Missionnaire (100h)", "Missionary (100h)", "Misionero (100h)", lang)
+    }
+
+    fun localizedIndicativeWeeklyLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String =
+        when (monthlyGoalHours) {
+            0 -> txt("Rythme libre", "Flexible pace", "Ritmo libre", lang)
+            15 -> txt("~3h 30 / sem.", "~3h 30 / wk", "~3h 30 / sem.", lang)
+            30 -> txt("~7h / sem.", "~7h / wk", "~7h / sem.", lang)
+            50 -> txt("~11h 30 / sem.", "~11h 30 / wk", "~11h 30 / sem.", lang)
+            90 -> txt("~21h / sem.", "~21h / wk", "~21h / sem.", lang)
+            100 -> txt("~23h 15 / sem.", "~23h 15 / wk", "~23h 15 / sem.", lang)
+            else -> txt(
+                "~${(monthlyGoalHours / 4.33).toInt()}h / sem.",
+                "~${(monthlyGoalHours / 4.33).toInt()}h / wk",
+                "~${(monthlyGoalHours / 4.33).toInt()}h / sem.",
+                lang
+            )
+        }
+
     companion object {
         fun fromCode(code: String?): ServiceProfile =
             entries.firstOrNull { it.code == code } ?: PUBLISHER
@@ -135,6 +240,14 @@ enum class ServiceActivityType(val labelFr: String) {
     LDC("LDC"),
     FORMATION("Formation"),
     AUTRES("Autres");
+
+    fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        PREDICATION -> txt("Prédication", "Ministry", "Predicación", lang)
+        CLH -> txt("CLH", "HLC", "CEH", lang)
+        LDC -> "LDC"
+        FORMATION -> txt("Formation", "Training", "Capacitación", lang)
+        AUTRES -> txt("Autres", "Other", "Otros", lang)
+    }
 
     companion object {
         fun fromLabel(label: String?): ServiceActivityType =
@@ -262,266 +375,34 @@ object FamilyProgramTailor {
     /**
      * Retourne les tranches d'âge ou catégories actives pour le foyer.
      */
-    fun describeAgeBrackets(familyTypeCode: String, childrenAges: List<Int>): List<String> {
+    fun describeAgeBrackets(
+        familyTypeCode: String,
+        childrenAges: List<Int>,
+        lang: AppLanguage = LanguagePreferences.currentLanguage
+    ): List<String> {
         val type = FamilyType.fromCode(familyTypeCode)
         return when (type) {
-            FamilyType.SINGLE -> listOf("Célibataire")
-            FamilyType.COUPLE -> listOf("Couple seul")
+            FamilyType.SINGLE -> listOf(txt("Célibataire", "Single", "Soltero/a", lang))
+            FamilyType.COUPLE -> listOf(txt("Couple seul", "Couple", "Pareja sin hijos", lang))
             FamilyType.COUPLE_WITH_CHILDREN, FamilyType.SINGLE_PARENT -> {
                 val labels = mutableListOf<String>()
-                if (childrenAges.any { it < 6 }) labels.add("Tout-petits (< 6 ans)")
-                if (childrenAges.any { it in 6..11 }) labels.add("Enfants (6-11 ans)")
-                if (childrenAges.any { it >= 12 }) labels.add("Ados (12+ ans)")
-                if (labels.isEmpty()) labels.add("Vie de famille")
+                if (childrenAges.any { it < 6 }) labels.add(txt("Tout-petits (< 6 ans)", "Toddlers (< 6 yrs)", "Pequeños (< 6 años)", lang))
+                if (childrenAges.any { it in 6..11 }) labels.add(txt("Enfants (6-11 ans)", "Children (6-11 yrs)", "Niños (6-11 años)", lang))
+                if (childrenAges.any { it >= 12 }) labels.add(txt("Ados (12+ ans)", "Teens (12+ yrs)", "Jóvenes (12+ años)", lang))
+                if (labels.isEmpty()) labels.add(txt("Vie de famille", "Family life", "Vida de familia", lang))
                 labels
             }
         }
     }
 
     /**
-     * Tronc commun de thèmes variés (Connaître Jéhovah, personnages bibliques,
-     * qualités chrétiennes, création, espérance, ministère) toujours proposé quel que soit le profil
-     * afin que le Culte familial reste riche et diversifié.
-     */
-    private val VARIED_CORE_SUGGESTIONS: List<StudyThemeIdea> by lazy {
-        listOf(
-            StudyThemeIdea(
-                title = "Les noms et qualités de Jéhovah dans les Psaumes",
-                references = "Ex 34:6, 7 ; Ps 83:18",
-                category = "Connaître Jéhovah",
-                materials = "Versets « Jéhovah » (p. 68) ; Étude perspicace : article « Jéhovah »",
-                studyPlan = "① Lire Ex 34:6, 7 ; Ps 83:18. ② Examiner l'article « Jéhovah » dans Étude perspicace et les versets clés. ③ Appliquer : citer une qualité divine qui renforce ma confiance aujourd'hui.",
-                bookSource = "Versets, Perspicace",
-                sourceUrl = com.example.data.local.JwReferenceBooksCatalog.URL_INSIGHT,
-                extraLinks = listOf(
-                    com.example.data.local.StudyResourceLink(
-                        "Étude perspicace : Jéhovah",
-                        com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl("Jéhovah qualités Étude perspicace")
-                    ),
-                    com.example.data.local.StudyResourceLink(
-                        "Versets : Jéhovah",
-                        com.example.data.local.JwReferenceBooksCatalog.jwSearchUrl("Versets pour la vie chrétienne Jéhovah")
-                    )
-                )
-            ),
-            StudyThemeIdea(
-                title = "Imiter le courage de Daniel et de ses compagnons",
-                references = "Dan 1:8 ; Dan 3:16-18",
-                category = "Personnages bibliques",
-                materials = "Daniel ch. 3 (« Quatre adolescents qui refusent de se souiller ») & ch. 5 ; Marche ch. 37-38",
-                studyPlan = "① Lire Dan 1:8 ; 3:16-18. ② Examiner comment les 4 jeunes Hébreux sont restés fidèles sous la pression. ③ Appliquer : décider à l'avance de sa position face à un compromis.",
-                bookSource = "Daniel, Marche",
-                sourceUrl = com.example.data.local.JwReferenceBooksCatalog.URL_DANIEL,
-                extraLinks = listOf(
-                    com.example.data.local.StudyResourceLink(
-                        "Prêtons attention à Daniel (jw.org)",
-                        com.example.data.local.JwReferenceBooksCatalog.URL_DANIEL
-                    ),
-                    com.example.data.local.StudyResourceLink(
-                        "Marche : Daniel & trois Hébreux",
-                        com.example.data.local.JwReferenceBooksCatalog.jwSearchUrl("Marche courageusement Daniel")
-                    )
-                )
-            ),
-            StudyThemeIdea(
-                title = "Observer la création pour fortifier notre foi",
-                references = "Ps 104:24 ; Rom 1:20",
-                category = "Création",
-                materials = "Recherche de Dieu ch. 1 (« Pourquoi s'intéresser aux autres religions ? ») ; Index : rubrique « Création »",
-                studyPlan = "① Lire Ps 104:24 ; Rom 1:20. ② Examiner des merveilles de la nature via l'Index et Recherche de Dieu. ③ Appliquer : exprimer sa gratitude au Créateur lors d'une sortie ou prière.",
-                bookSource = "Recherche de Dieu, Index",
-                sourceUrl = com.example.data.local.JwReferenceBooksCatalog.URL_MANKIND_SEARCH,
-                extraLinks = listOf(
-                    com.example.data.local.StudyResourceLink(
-                        "Index : Création & merveilles",
-                        com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl("Création hasard ou conception")
-                    ),
-                    com.example.data.local.StudyResourceLink(
-                        "L'humanité à la recherche de Dieu",
-                        com.example.data.local.JwReferenceBooksCatalog.URL_MANKIND_SEARCH
-                    )
-                )
-            ),
-            StudyThemeIdea(
-                title = "Cultiver la douceur et l'écoute bienveillante",
-                references = "Prov 15:1 ; Jacq 1:19",
-                category = "Qualité chrétienne",
-                materials = "Versets « Douceur » (p. 47) & « Règlement des désaccords » (p. 115) ; Marche ch. 24 (Abigaïl)",
-                studyPlan = "① Lire Pr 15:1 ; Jc 1:19. ② Examiner le tact d'Abigaïl et les versets sur la douceur. ③ Appliquer : pratiquer l'écoute active avant de répondre cette semaine.",
-                bookSource = "Versets, Marche",
-                sourceUrl = com.example.data.local.JwReferenceBooksCatalog.jwSearchUrl("Versets douceur Abigaïl"),
-                extraLinks = listOf(
-                    com.example.data.local.StudyResourceLink(
-                        "Versets : Douceur & tact",
-                        com.example.data.local.JwReferenceBooksCatalog.jwSearchUrl("Versets pour la vie chrétienne Douceur")
-                    ),
-                    com.example.data.local.StudyResourceLink(
-                        "Marche ch. 24 : Abigaïl",
-                        com.example.data.local.JwReferenceBooksCatalog.jwSearchUrl("Marche courageusement Abigaïl")
-                    )
-                )
-            ),
-            StudyThemeIdea(
-                title = "Le monde nouveau et les promesses du Royaume",
-                references = "És 65:17-25 ; Rév 21:3, 4",
-                category = "Espérance",
-                materials = "Isaïe II ch. 26 (« Jéhovah crée de nouveaux cieux et une nouvelle terre ») ; Royaume ch. 21-22",
-                studyPlan = "① Lire És 65:17-25 ; Rév 21:3, 4. ② Examiner les chapitres finaux d'Isaïe II et du livre Royaume. ③ Appliquer : dire quelle promesse du Paradis aide à persévérer.",
-                bookSource = "Isaïe II, Royaume",
-                sourceUrl = com.example.data.local.JwReferenceBooksCatalog.URL_ISAIAH_II,
-                extraLinks = listOf(
-                    com.example.data.local.StudyResourceLink(
-                        "Isaïe II (jw.org)",
-                        com.example.data.local.JwReferenceBooksCatalog.URL_ISAIAH_II
-                    ),
-                    com.example.data.local.StudyResourceLink(
-                        "Ch. 26 : Nouveaux cieux et nouvelle terre",
-                        com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl("Jéhovah crée de nouveaux cieux et une nouvelle terre")
-                    )
-                )
-            ),
-            StudyThemeIdea(
-                title = "La foi de Ruth, d'Esther et d'Abigaïl",
-                references = "Ruth 1:16 ; Esther 4:14",
-                category = "Personnages bibliques",
-                materials = "Foi ch. 4-5 (Ruth), ch. 9 (Abigaïl), ch. 15-16 (Esther) ; Étude perspicace : Ruth & Esther",
-                studyPlan = "① Lire Rt 1:16 ; Est 4:14. ② Examiner comment chacune a agi avec loyauté et sagesse. ③ Appliquer : identifier une occasion de montrer fidélité et courage.",
-                bookSource = "Foi, Perspicace",
-                sourceUrl = com.example.data.local.JwReferenceBooksCatalog.URL_INSIGHT,
-                extraLinks = listOf(
-                    com.example.data.local.StudyResourceLink(
-                        "Imitez leur foi : Ruth & Esther",
-                        com.example.data.local.JwReferenceBooksCatalog.jwSearchUrl("Imitez leur foi Ruth Esther")
-                    ),
-                    com.example.data.local.StudyResourceLink(
-                        "Perspicace : Esther & Ruth",
-                        com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl("Esther Ruth Étude perspicace")
-                    )
-                )
-            ),
-            StudyThemeIdea(
-                title = "Préparer nos présentations et réponses aux réunions",
-                references = "Héb 10:24, 25 ; Mat 28:19",
-                category = "Recherche de vérité",
-                materials = "Index des publications (WOL) : « Prédication », « Réunions » ; Royaume ch. 16-17",
-                studyPlan = "① Lire Héb 10:24, 25 ; Mt 28:19. ② Examiner dans l'Index et Royaume comment préparer des réponses simples. ③ Appliquer : s'exercer à une courte présentation en famille.",
-                bookSource = "Index, Royaume",
-                sourceUrl = com.example.data.local.JwReferenceBooksCatalog.URL_INDEX,
-                extraLinks = listOf(
-                    com.example.data.local.StudyResourceLink(
-                        "Index des publications (WOL)",
-                        com.example.data.local.JwReferenceBooksCatalog.URL_INDEX
-                    ),
-                    com.example.data.local.StudyResourceLink(
-                        "Royaume ch. 16-17 : Réunions",
-                        com.example.data.local.JwReferenceBooksCatalog.jwSearchUrl("Le Royaume de Dieu en action réunions")
-                    )
-                )
-            ),
-            StudyThemeIdea(
-                title = "Comment la Bible répond à l'anxiété quotidienne",
-                references = "Mat 6:25-34 ; Phil 4:6, 7",
-                category = "Qualité chrétienne",
-                materials = "Versets « Inquiétude » (p. 65) ; Isaïe II ch. 2 (« Des paroles consolantes pour son peuple »)",
-                studyPlan = "① Lire Mt 6:25-34 ; Ph 4:6, 7. ② Examiner les versets du thème « Inquiétude » et Isaïe 40. ③ Appliquer : confier chaque souci précis dans la prière.",
-                bookSource = "Versets, Isaïe II",
-                sourceUrl = com.example.data.local.JwReferenceBooksCatalog.URL_ISAIAH_II,
-                extraLinks = listOf(
-                    com.example.data.local.StudyResourceLink(
-                        "Versets : Inquiétude",
-                        com.example.data.local.JwReferenceBooksCatalog.jwSearchUrl("Versets pour la vie chrétienne Inquiétude")
-                    ),
-                    com.example.data.local.StudyResourceLink(
-                        "Isaïe II ch. 2 : Consolation",
-                        com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl("Des paroles consolantes pour son peuple")
-                    )
-                )
-            )
-        )
-    }
-
-    /**
-     * Génère une sélection toujours variée de thèmes pour le Culte familial, en combinant
-     * des idées propres à la composition du foyer avec un socle diversifié de thèmes bibliques
-     * et spirituels. Chaque proposition dispose de matières concrètes à examiner.
+     * Toutes les thématiques pré-ajoutées ont été supprimées :
+     * chaque utilisateur génère son programme sur mesure avec l'outil IA ou selon ses besoins.
      */
     fun getTailoredSuggestions(
         familyTypeCode: String,
         childrenAges: List<Int>
-    ): List<StudyThemeIdea> {
-        val type = FamilyType.fromCode(familyTypeCode)
-        val profileIdeas: List<StudyThemeIdea> = when (type) {
-            FamilyType.SINGLE -> {
-                com.example.data.local.StudyMaterialsCatalog
-                    .entriesBySection(com.example.data.local.StudyCatalogSection.PERSONAL)
-                    .take(6)
-                    .map { it.toStudyThemeIdea().copy(category = "Célibataire") }
-            }
-            FamilyType.COUPLE -> {
-                com.example.data.local.StudyMaterialsCatalog
-                    .entriesBySection(com.example.data.local.StudyCatalogSection.COUPLE)
-                    .map { it.toStudyThemeIdea().copy(category = "Couple seul") }
-            }
-            FamilyType.COUPLE_WITH_CHILDREN, FamilyType.SINGLE_PARENT -> {
-                val items = mutableListOf<StudyThemeIdea>()
-                val childrenEntries = com.example.data.local.StudyMaterialsCatalog
-                    .entriesBySection(com.example.data.local.StudyCatalogSection.CHILDREN)
-                val teenEntries = com.example.data.local.StudyMaterialsCatalog
-                    .entriesBySection(com.example.data.local.StudyCatalogSection.TEENS)
-                if (childrenAges.any { it < 6 }) {
-                    items += childrenEntries.take(5).map {
-                        it.toStudyThemeIdea().copy(category = "Tout-petits (< 6 ans)")
-                    }
-                }
-                if (childrenAges.any { it in 6..11 }) {
-                    items += childrenEntries.drop(5).take(6).map {
-                        it.toStudyThemeIdea().copy(category = "Enfants (6-11 ans)")
-                    }
-                }
-                if (childrenAges.any { it >= 12 }) {
-                    items += teenEntries.map {
-                        it.toStudyThemeIdea().copy(category = "Ados (12+ ans)")
-                    }
-                }
-                if (items.isEmpty()) {
-                    items += childrenEntries.take(5).map {
-                        it.toStudyThemeIdea().copy(category = "Vie de famille")
-                    }
-                    items += teenEntries.take(3).map {
-                        it.toStudyThemeIdea().copy(category = "Ados (12+ ans)")
-                    }
-                }
-                items
-            }
-        }
-
-        val difficultyAndLinksBonus = (
-            com.example.data.local.StudyMaterialsCatalog
-                .entriesBySection(com.example.data.local.StudyCatalogSection.DIFFICULTIES)
-                .take(4) +
-                com.example.data.local.JwReferenceBooksCatalog.ISAIAH_ENTRIES.take(3) +
-                com.example.data.local.JwReferenceBooksCatalog.DANIEL_ENTRIES.take(2) +
-                com.example.data.local.JwReferenceBooksCatalog.RELIGIONS_ENTRIES.take(2) +
-                com.example.data.local.JwReferenceBooksCatalog.INSIGHT_INDEX_ENTRIES.take(2)
-            ).map { entry ->
-                entry.toStudyThemeIdea().copy(category = entry.resolveThemeCategory().labelFr)
-            }
-
-        // Alterne les suggestions propres au foyer avec le socle varié et les thèmes issus des 6 liens
-        val enrichedProfileIdeas = profileIdeas.filter { it.materials.isNotBlank() }.distinctBy { it.title }
-        val enrichedCore = (VARIED_CORE_SUGGESTIONS + difficultyAndLinksBonus)
-            .filter { it.materials.isNotBlank() }
-            .distinctBy { it.title }
-        val mixed = mutableListOf<StudyThemeIdea>()
-        val maxLen = maxOf(enrichedProfileIdeas.size, enrichedCore.size)
-        for (i in 0 until maxLen) {
-            if (i < enrichedProfileIdeas.size) mixed += enrichedProfileIdeas[i]
-            if (i < enrichedCore.size) mixed += enrichedCore[i]
-        }
-        return mixed
-            .filter { it.materials.isNotBlank() }
-            .distinctBy { it.title }
-    }
+    ): List<StudyThemeIdea> = emptyList()
 
     fun matchesFamilyProfile(
         targetAudience: String,

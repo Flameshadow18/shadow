@@ -1,6 +1,9 @@
 package com.example.ui.theme
 
 import android.content.Context
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,6 +15,12 @@ enum class AppThemeMode(
     SYSTEM("system", "Système"),
     LIGHT("light", "Clair"),
     DARK("dark", "Sombre");
+
+    fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        SYSTEM -> txt("Système", "System", "Sistema", lang)
+        LIGHT -> txt("Clair", "Light", "Claro", lang)
+        DARK -> txt("Sombre", "Dark", "Oscuro", lang)
+    }
 
     companion object {
         fun fromCode(code: String?): AppThemeMode =

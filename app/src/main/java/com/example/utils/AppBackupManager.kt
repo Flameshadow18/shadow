@@ -18,6 +18,9 @@ import com.example.data.local.ServiceReportDraftEntity
 import com.example.data.local.StudySessionEntity
 import com.example.data.local.ThemeMaterialNoteEntity
 import com.example.data.local.ThemeMaterialProgressEntity
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ThemePreferences
 import kotlinx.coroutines.Dispatchers
@@ -38,15 +41,32 @@ data class BackupContentStats(
     val serviceLogsCount: Int = 0,
     val totalNotesCount: Int = 0
 ) {
-    fun shortSummaryFr(): String {
+    fun shortSummary(lang: AppLanguage = LanguagePreferences.currentLanguage): String {
         val parts = mutableListOf<String>()
-        parts += "Bible $bibleCompletedCount/$bibleTotalCount"
-        parts += "Études $studyCompletedCount/$studyTotalCount"
-        if (customThemesCount > 0) parts += "$customThemesCount thème(s) ajouté(s)"
-        if (serviceLogsCount > 0) parts += "$serviceLogsCount rapport(s)"
-        if (totalNotesCount > 0) parts += "$totalNotesCount note(s)"
+        parts += "${txt("Bible", "Bible", "Biblia", lang)} $bibleCompletedCount/$bibleTotalCount"
+        parts += "${txt("Études", "Studies", "Estudios", lang)} $studyCompletedCount/$studyTotalCount"
+        if (customThemesCount > 0) parts += txt(
+            "$customThemesCount thème(s) ajouté(s)",
+            "$customThemesCount added topic(s)",
+            "$customThemesCount tema(s) añadido(s)",
+            lang
+        )
+        if (serviceLogsCount > 0) parts += txt(
+            "$serviceLogsCount rapport(s)",
+            "$serviceLogsCount report(s)",
+            "$serviceLogsCount informe(s)",
+            lang
+        )
+        if (totalNotesCount > 0) parts += txt(
+            "$totalNotesCount note(s)",
+            "$totalNotesCount note(s)",
+            "$totalNotesCount nota(s)",
+            lang
+        )
         return parts.joinToString(" · ")
     }
+
+    fun shortSummaryFr(): String = shortSummary(AppLanguage.FRENCH)
 }
 
 data class AppBackupPreview(
@@ -57,8 +77,19 @@ data class AppBackupPreview(
     val sourceUid: String,
     val biblePlanDurationLabel: String,
     val biblePlanOrderLabel: String,
-    val stats: BackupContentStats
-)
+    val stats: BackupContentStats,
+    val biblePlanDurationCode: String = BiblePlanDuration.ONE_YEAR.code,
+    val biblePlanOrderCode: String = BiblePlanOrder.CANONICAL.code
+) {
+    fun formattedDate(lang: AppLanguage = LanguagePreferences.currentLanguage): String =
+        AppBackupManager.formatTimestamp(createdAtMillis, lang)
+
+    fun localizedDurationLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String =
+        BiblePlanDuration.fromCode(biblePlanDurationCode).localizedLabel(lang)
+
+    fun localizedOrderLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String =
+        BiblePlanOrder.fromCode(biblePlanOrderCode).localizedLabel(lang)
+}
 
 data class LocalBackupSummary(
     val fileName: String,
@@ -66,9 +97,13 @@ data class LocalBackupSummary(
     val sizeBytes: Long,
     val preview: AppBackupPreview
 ) {
-    fun formattedSize(): String {
+    fun formattedSize(lang: AppLanguage = LanguagePreferences.currentLanguage): String {
         val kb = (sizeBytes / 1024.0).coerceAtLeast(1.0)
-        return String.format(Locale.FRANCE, "%.0f Ko", kb)
+        val unit = when (lang) {
+            AppLanguage.FRENCH -> "Ko"
+            AppLanguage.ENGLISH, AppLanguage.SPANISH -> "KB"
+        }
+        return String.format(lang.locale, "%.0f %s", kb, unit)
     }
 }
 
@@ -95,10 +130,20 @@ object AppBackupManager {
         return dir
     }
 
-    fun formatTimestampFr(epochMillis: Long): String {
-        if (epochMillis <= 0L) return "Date inconnue"
-        return SimpleDateFormat("dd MMM yyyy 'à' HH:mm", Locale.FRENCH).format(Date(epochMillis))
+    fun formatTimestamp(
+        epochMillis: Long,
+        lang: AppLanguage = LanguagePreferences.currentLanguage
+    ): String {
+        if (epochMillis <= 0L) return txt("Date inconnue", "Unknown date", "Fecha desconocida", lang)
+        val pattern = when (lang) {
+            AppLanguage.FRENCH -> "dd MMM yyyy 'à' HH:mm"
+            AppLanguage.ENGLISH -> "MMM d, yyyy 'at' HH:mm"
+            AppLanguage.SPANISH -> "d MMM yyyy 'a las' HH:mm"
+        }
+        return SimpleDateFormat(pattern, lang.locale).format(Date(epochMillis))
     }
+
+    fun formatTimestampFr(epochMillis: Long): String = formatTimestamp(epochMillis, AppLanguage.FRENCH)
 
     fun suggestedFileName(label: String = ""): String {
         val datePart = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -121,9 +166,16 @@ object AppBackupManager {
         label: String = ""
     ): String = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
+        val lang = LanguagePreferences.getLanguage(appContext)
         val now = System.currentTimeMillis()
         val effectiveLabel = label.trim().ifBlank {
-            "Sauvegarde du ${SimpleDateFormat("d MMM yyyy HH:mm", Locale.FRENCH).format(Date(now))}"
+            val formatted = formatTimestamp(now, lang)
+            txt(
+                "Sauvegarde du $formatted",
+                "Backup from $formatted",
+                "Copia del $formatted",
+                lang
+            )
         }
 
         val bibleReadings = db.bibleReadingDao().getAllReadingsOnce()
@@ -171,6 +223,7 @@ object AppBackupManager {
             put(
                 "preferences",
                 JSONObject().apply {
+                    put("appLanguage", lang.code)
                     put("themeMode", themeMode.code)
                     put("biblePlanDuration", planConfig.duration.code)
                     put("biblePlanOrder", planConfig.order.code)
@@ -385,7 +438,9 @@ object AppBackupManager {
             if (root.optString("format") != BACKUP_FORMAT_MARKER) return null
             val schemaVersion = root.optInt("schemaVersion", 1)
             val createdAt = root.optLong("createdAtMillis", 0L)
-            val label = root.optString("label").ifBlank { "Sauvegarde Culte & Étude" }
+            val label = root.optString("label").ifBlank {
+                txt("Sauvegarde Culte & Étude", "Worship & Study Backup", "Copia Adoración y Estudio")
+            }
             val sourceUid = root.optString("sourceUid")
             val prefsObj = root.optJSONObject("preferences")
             val duration = BiblePlanDuration.fromCode(prefsObj?.optString("biblePlanDuration"))
@@ -421,10 +476,10 @@ object AppBackupManager {
                 schemaVersion = schemaVersion,
                 label = label,
                 createdAtMillis = createdAt,
-                formattedDateFr = formatTimestampFr(createdAt),
+                formattedDateFr = formatTimestamp(createdAt),
                 sourceUid = sourceUid,
-                biblePlanDurationLabel = duration.labelFr,
-                biblePlanOrderLabel = order.labelFr,
+                biblePlanDurationLabel = duration.localizedLabel(),
+                biblePlanOrderLabel = order.localizedLabel(),
                 stats = BackupContentStats(
                     bibleCompletedCount = bibleCompleted,
                     bibleTotalCount = bibleTotal,
@@ -433,7 +488,9 @@ object AppBackupManager {
                     customThemesCount = customCount,
                     serviceLogsCount = logsCount,
                     totalNotesCount = notesCount
-                )
+                ),
+                biblePlanDurationCode = duration.code,
+                biblePlanOrderCode = order.code
             )
         }.getOrNull()
     }
@@ -468,7 +525,13 @@ object AppBackupManager {
         }
         file.writeText(json, Charsets.UTF_8)
         val preview = parseBackupPreview(json)
-            ?: throw IllegalStateException("Impossible de valider l'aperçu de la sauvegarde créée.")
+            ?: throw IllegalStateException(
+                txt(
+                    "Impossible de valider l'aperçu de la sauvegarde créée.",
+                    "Unable to validate the preview of the created backup.",
+                    "No se pudo validar la vista previa de la copia creada."
+                )
+            )
         LocalBackupSummary(
             fileName = file.name,
             filePath = file.absolutePath,
@@ -513,7 +576,13 @@ object AppBackupManager {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val os = context.applicationContext.contentResolver.openOutputStream(uri)
-                ?: throw IllegalStateException("Impossible d'ouvrir le fichier de destination.")
+                ?: throw IllegalStateException(
+                    txt(
+                        "Impossible d'ouvrir le fichier de destination.",
+                        "Unable to open destination file.",
+                        "No se pudo abrir el archivo de destino."
+                    )
+                )
             os.use { stream ->
                 stream.write(jsonContent.toByteArray(Charsets.UTF_8))
                 stream.flush()
@@ -527,7 +596,13 @@ object AppBackupManager {
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val input = context.applicationContext.contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("Impossible de lire le fichier sélectionné.")
+                ?: throw IllegalStateException(
+                    txt(
+                        "Impossible de lire le fichier sélectionné.",
+                        "Unable to read selected file.",
+                        "No se pudo leer el archivo seleccionado."
+                    )
+                )
             input.bufferedReader(Charsets.UTF_8).use { it.readText() }
         }
     }
@@ -539,7 +614,15 @@ object AppBackupManager {
         fileName: String
     ): Result<BackupRestoreResult> {
         val json = readLocalBackupJson(context, fileName)
-            ?: return Result.failure(IllegalArgumentException("Fichier de sauvegarde introuvable."))
+            ?: return Result.failure(
+                IllegalArgumentException(
+                    txt(
+                        "Fichier de sauvegarde introuvable.",
+                        "Backup file not found.",
+                        "Archivo de copia de seguridad no encontrado."
+                    )
+                )
+            )
         return restoreFromJson(context, db, currentUid, json)
     }
 
@@ -551,7 +634,13 @@ object AppBackupManager {
     ): Result<BackupRestoreResult> = withContext(Dispatchers.IO) {
         runCatching {
             val preview = parseBackupPreview(jsonText)
-                ?: throw IllegalArgumentException("Ce fichier n'est pas une sauvegarde valide de Culte & Étude.")
+                ?: throw IllegalArgumentException(
+                    txt(
+                        "Ce fichier n'est pas une sauvegarde valide de Culte & Étude.",
+                        "This file is not a valid Worship & Study backup.",
+                        "Este archivo no es una copia válida de Adoración y Estudio."
+                    )
+                )
             val root = JSONObject(jsonText)
 
             val restoredReadings = parseBibleReadings(root.optJSONArray("bibleReadings"))
@@ -628,6 +717,12 @@ object AppBackupManager {
             // 7. Préférences (Thème visuel & Configuration du plan biblique)
             val appContext = context.applicationContext
             root.optJSONObject("preferences")?.let { prefsObj ->
+                if (prefsObj.has("appLanguage")) {
+                    LanguagePreferences.setLanguage(
+                        appContext,
+                        AppLanguage.fromCode(prefsObj.optString("appLanguage"))
+                    )
+                }
                 val mode = AppThemeMode.fromCode(prefsObj.optString("themeMode"))
                 ThemePreferences.setThemeMode(appContext, mode)
 

@@ -8,6 +8,8 @@ import android.content.Intent
 import android.os.Build
 import java.util.Calendar
 import java.util.Locale
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
 
 class BibleReminderManager(context: Context) {
 
@@ -47,7 +49,13 @@ class BibleReminderManager(context: Context) {
         }
 
         fun formatTimeFr(hour: Int, minute: Int): String =
-            String.format(Locale.US, "%02dh%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+            formatTime(hour, minute, LanguagePreferences.currentLanguage)
+
+        fun formatTime(hour: Int, minute: Int, lang: AppLanguage = LanguagePreferences.currentLanguage): String =
+            when (lang) {
+                AppLanguage.FRENCH -> String.format(Locale.US, "%02dh%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+                AppLanguage.ENGLISH, AppLanguage.SPANISH -> String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+            }
     }
 
     fun isReminderEnabled(): Boolean = prefs.getBoolean(PREF_ENABLED, false)

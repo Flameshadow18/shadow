@@ -7,6 +7,9 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import kotlinx.coroutines.flow.Flow
 import java.text.Normalizer
 import kotlin.math.abs
@@ -60,7 +63,11 @@ data class CustomStudyThemeEntity(
             }
             add(
                 StudyResourceLink(
-                    label = "Approfondir sur wol.jw.org",
+                    label = txt(
+                        "Approfondir sur wol.jw.org",
+                        "Dig deeper on wol.jw.org",
+                        "Profundizar en wol.jw.org"
+                    ),
                     url = JwReferenceBooksCatalog.wolSearchUrl(title)
                 )
             )
@@ -81,17 +88,18 @@ data class CustomStudyThemeEntity(
         } else {
             "jw.org"
         }
+        val lang = LanguagePreferences.currentLanguage
         val durationLabel = if (estimatedDurationMinutes >= 60) {
             val h = estimatedDurationMinutes / 60
             val m = estimatedDurationMinutes % 60
-            String.format(java.util.Locale.FRENCH, "≥ %dh%02d", h, m)
+            String.format(lang.locale, "≥ %dh%02d", h, m)
         } else {
             "≥ 1h00"
         }
         return StudyMaterialEntry(
             id = id,
             section = mappedSection,
-            groupLabel = groupLabel.ifBlank { "Ajouté par l'agent" },
+            groupLabel = groupLabel.ifBlank { txt("Ajouté par l'agent", "Added by Agent", "Añadido por el agente", lang) },
             bookTags = listOf(sourceDomainTag, durationLabel),
             title = title,
             materials = materials.ifBlank { referencesText },

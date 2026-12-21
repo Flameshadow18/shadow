@@ -35,13 +35,17 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -85,12 +89,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.BiblePlanConfig
+import com.example.data.local.BiblePlanDuration
+import com.example.data.local.BiblePlanOrder
+import com.example.data.local.UserSituationPreferences
 import com.example.data.remote.FamilyHouseholdDoc
 import com.example.data.remote.FamilyProgramTailor
 import com.example.data.remote.FamilyType
 import com.example.data.remote.ServiceProfile
 import com.example.data.remote.ServiceProfileCategory
 import com.example.data.remote.UserProfileDoc
+import com.example.i18n.L
+import com.example.i18n.LanguageMenuButton
+import com.example.i18n.LanguageSettingsCard
+import com.example.i18n.LocalAppLanguage
 import com.example.ui.adaptive.LocalAdaptiveWindowInfo
 import com.example.ui.adaptive.desktopPointerHover
 import com.example.ui.theme.AppThemeMode
@@ -98,55 +110,117 @@ import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.warmScreenBackgroundBrush
 import com.example.utils.NotesExportAndShareHelper
+import java.util.Calendar
 
 @Composable
 fun SignInScreen(
     isSigningIn: Boolean,
     errorMessage: String?,
     onGoogleSignInClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDismissError: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isDarkTheme = LocalIsDarkTheme.current
     val adaptiveInfo = LocalAdaptiveWindowInfo.current
-    Box(
+    val appTitle = L("Culte et Étude", "Worship & Study", "Adoración y Estudio")
+    val appSubtitle = L(
+        "Programme de culte familial, étude individuelle, lecture biblique et rapport de service.",
+        "Family worship schedule, personal study, Bible reading plan, and ministry report.",
+        "Programa de adoración en familia, estudio personal, lectura bíblica e informe de servicio."
+    )
+    val feature1Title = L(
+        "Culte familial adapté & partagé",
+        "Tailored & shared Family Worship",
+        "Adoración en familia adaptada y compartida"
+    )
+    val feature1Subtitle = L(
+        "Composez votre foyer (célibataire, couple seul, enfants par âge). Seul le culte familial est partagé avec votre famille.",
+        "Set up your household (single, couple, children by age). Only Family Worship is shared with your family.",
+        "Configura tu hogar (soltero, pareja, hijos por edad). Solo la Adoración en familia se comparte con tu familia."
+    )
+    val feature2Title = L(
+        "Étude personnelle & Service 100 % privés",
+        "100% private Personal Study & Ministry",
+        "Estudio personal y Servicio 100 % privados"
+    )
+    val feature2Subtitle = L(
+        "Vos notes individuelles et vos heures (Prédication, CLH, LDC, Formation, Autres) restent strictement personnelles.",
+        "Your personal notes and service hours (Ministry, HLC, LDC, Training, Other) remain strictly private.",
+        "Tus notas personales y tus horas (Predicación, CEH, LDC, Capacitación, Otros) siguen siendo estrictamente privadas."
+    )
+    val feature3Title = L(
+        "Partage de thèmes modéré",
+        "Moderated topic sharing",
+        "Temas compartidos con moderación"
+    )
+    val feature3Subtitle = L(
+        "Proposez vos meilleurs thèmes à la communauté : chaque ajout est validé par l'administrateur.",
+        "Share your best study topics with the community: each submission is reviewed by an administrator.",
+        "Propón tus mejores temas a la comunidad: cada aporte es aprobado por el administrador."
+    )
+    val signingInLabel = L("Connexion en cours…", "Signing in…", "Iniciando sesión…")
+    val googleSignInLabel = L("Continuer avec Google", "Continue with Google", "Continuar con Google")
+
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(warmScreenBackgroundBrush())
             .safeDrawingPadding()
-            .padding(20.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .minimumInteractiveComponentSize()
-                .desktopPointerHover()
-                .clickable { ThemePreferences.toggleLightDark(context, isDarkTheme) }
-                .testTag("signin_theme_toggle_button")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
+            LanguageMenuButton(compact = true)
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .desktopPointerHover()
+                    .clickable { ThemePreferences.toggleLightDark(context, isDarkTheme) }
+                    .testTag("signin_theme_toggle_button")
             ) {
-                Icon(
-                    imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    contentDescription = if (isDarkTheme) "Activer le mode clair" else "Activer le mode sombre",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (isDarkTheme) "Mode clair" else "Mode sombre",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                        contentDescription = if (isDarkTheme) {
+                            L("Activer le mode clair", "Enable light mode", "Activar modo claro")
+                        } else {
+                            L("Activer le mode sombre", "Enable dark mode", "Activar modo oscuro")
+                        },
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isDarkTheme) {
+                            L("Mode clair", "Light mode", "Modo claro")
+                        } else {
+                            L("Mode sombre", "Dark mode", "Modo oscuro")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
         if (adaptiveInfo.showTwoPane) {
             Row(
                 modifier = Modifier
@@ -169,7 +243,7 @@ fun SignInScreen(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.MenuBook,
-                                contentDescription = "Culte et Étude",
+                                contentDescription = appTitle,
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(40.dp)
                             )
@@ -179,7 +253,7 @@ fun SignInScreen(
                     Spacer(modifier = Modifier.height(18.dp))
 
                     Text(
-                        text = "Culte et Étude",
+                        text = appTitle,
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
@@ -188,7 +262,7 @@ fun SignInScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Programme de culte familial, étude individuelle, lecture biblique et rapport de service.",
+                        text = appSubtitle,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -196,20 +270,10 @@ fun SignInScreen(
                     Spacer(modifier = Modifier.height(24.dp))
 
                     if (!errorMessage.isNullOrBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp)
-                        ) {
-                            Text(
-                                text = errorMessage,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
+                        SignInErrorBanner(
+                            message = errorMessage,
+                            onDismiss = onDismissError
+                        )
                     }
 
                     Button(
@@ -229,10 +293,10 @@ fun SignInScreen(
                                 strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("Connexion en cours…", fontWeight = FontWeight.Bold)
+                            Text(signingInLabel, fontWeight = FontWeight.Bold)
                         } else {
                             Text(
-                                text = "Continuer avec Google",
+                                text = googleSignInLabel,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -246,18 +310,18 @@ fun SignInScreen(
                 ) {
                     FeatureIntroCard(
                         icon = Icons.Default.FamilyRestroom,
-                        title = "Culte familial adapté & partagé",
-                        subtitle = "Composez votre foyer (célibataire, couple seul, enfants par âge). Seul le culte familial est partagé avec votre famille."
+                        title = feature1Title,
+                        subtitle = feature1Subtitle
                     )
                     FeatureIntroCard(
                         icon = Icons.Default.Lock,
-                        title = "Étude personnelle & Service 100 % privés",
-                        subtitle = "Vos notes individuelles et vos heures (Prédication, CLH, LDC, Formation, Autres) restent strictement personnelles."
+                        title = feature2Title,
+                        subtitle = feature2Subtitle
                     )
                     FeatureIntroCard(
                         icon = Icons.Default.VerifiedUser,
-                        title = "Partage de thèmes modéré",
-                        subtitle = "Proposez vos meilleurs thèmes à la communauté : chaque ajout est validé par l'administrateur."
+                        title = feature3Title,
+                        subtitle = feature3Subtitle
                     )
                 }
             }
@@ -278,7 +342,7 @@ fun SignInScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.MenuBook,
-                            contentDescription = "Culte et Étude",
+                            contentDescription = appTitle,
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(38.dp)
                         )
@@ -288,7 +352,7 @@ fun SignInScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "Culte et Étude",
+                    text = appTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -298,7 +362,7 @@ fun SignInScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "Programme de culte familial, étude individuelle, lecture biblique et rapport de service",
+                    text = appSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -308,43 +372,33 @@ fun SignInScreen(
 
                 FeatureIntroCard(
                     icon = Icons.Default.FamilyRestroom,
-                    title = "Culte familial adapté & partagé",
-                    subtitle = "Composez votre foyer (célibataire, couple seul, enfants par âge). Seul le culte familial est partagé avec votre famille."
+                    title = feature1Title,
+                    subtitle = feature1Subtitle
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 FeatureIntroCard(
                     icon = Icons.Default.Lock,
-                    title = "Étude personnelle & Service 100 % privés",
-                    subtitle = "Vos notes individuelles et vos heures (Prédication, CLH, LDC, Formation, Autres) restent strictement personnelles."
+                    title = feature2Title,
+                    subtitle = feature2Subtitle
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
                 FeatureIntroCard(
                     icon = Icons.Default.VerifiedUser,
-                    title = "Partage de thèmes modéré",
-                    subtitle = "Proposez vos meilleurs thèmes à la communauté : chaque ajout est validé par l'administrateur."
+                    title = feature3Title,
+                    subtitle = feature3Subtitle
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
 
                 if (!errorMessage.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp)
-                    ) {
-                        Text(
-                            text = errorMessage,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
+                    SignInErrorBanner(
+                        message = errorMessage,
+                        onDismiss = onDismissError
+                    )
                 }
 
                 Button(
@@ -364,15 +418,61 @@ fun SignInScreen(
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Connexion en cours…", fontWeight = FontWeight.Bold)
+                        Text(signingInLabel, fontWeight = FontWeight.Bold)
                     } else {
                         Text(
-                            text = "Continuer avec Google",
+                            text = googleSignInLabel,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun SignInErrorBanner(
+    message: String,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .testTag("signin_error_banner")
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Default.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = message,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = L("Fermer le message", "Dismiss message", "Cerrar mensaje"),
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
@@ -446,6 +546,7 @@ fun FamilyOnboardingScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = LocalAppLanguage.current
     val adaptiveInfo = LocalAdaptiveWindowInfo.current
     var displayName by remember(initialDisplayName) { mutableStateOf(initialDisplayName) }
     var selectedFamilyType by remember { mutableStateOf(FamilyType.COUPLE) }
@@ -471,7 +572,7 @@ fun FamilyOnboardingScreen(
         OutlinedTextField(
             value = displayName,
             onValueChange = { displayName = it },
-            label = { Text("Votre prénom / nom affiché") },
+            label = { Text(L("Votre prénom / nom affiché", "Your first / display name", "Tu nombre / nombre visible")) },
             singleLine = true,
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
@@ -482,7 +583,7 @@ fun FamilyOnboardingScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "1. Situation familiale",
+            text = L("1. Situation familiale", "1. Family situation", "1. Situación familiar"),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
@@ -516,13 +617,13 @@ fun FamilyOnboardingScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = type.labelFr,
+                            text = type.localizedLabel(appLanguage),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = type.subtitleFr,
+                            text = type.localizedSubtitle(appLanguage),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -530,7 +631,7 @@ fun FamilyOnboardingScreen(
                     if (isSelected) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Sélectionné",
+                            contentDescription = L("Sélectionné", "Selected", "Seleccionado"),
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -551,7 +652,11 @@ fun FamilyOnboardingScreen(
 
     val serviceAndHouseholdContent: @Composable () -> Unit = {
         Text(
-            text = "2. Votre profil de service (onglet Service)",
+            text = L(
+                "2. Votre profil de service (onglet Service)",
+                "2. Your ministry profile (Ministry tab)",
+                "2. Tu perfil de servicio (pestaña Servicio)"
+            ),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
@@ -565,18 +670,30 @@ fun FamilyOnboardingScreen(
                 FilterChip(
                     selected = selectedServiceProfile == profile,
                     onClick = { selectedServiceProfile = profile },
-                    label = { Text(profile.labelFr, fontSize = 12.sp) },
+                    label = { Text(profile.localizedLabel(appLanguage), fontSize = 12.sp) },
                     modifier = Modifier.desktopPointerHover()
                 )
             }
         }
         Text(
             text = if (selectedServiceProfile.hasAnnualGoal) {
-                "Objectif mensuel : ${selectedServiceProfile.monthlyGoalHours}h • Objectif annuel : ${selectedServiceProfile.annualGoalHours}h (${selectedServiceProfile.monthlyGoalHours}h × 12)"
+                L(
+                    "Objectif mensuel : ${selectedServiceProfile.monthlyGoalHours}h • Objectif annuel : ${selectedServiceProfile.annualGoalHours}h (${selectedServiceProfile.monthlyGoalHours}h × 12)",
+                    "Monthly goal: ${selectedServiceProfile.monthlyGoalHours}h • Annual goal: ${selectedServiceProfile.annualGoalHours}h (${selectedServiceProfile.monthlyGoalHours}h × 12)",
+                    "Meta mensual: ${selectedServiceProfile.monthlyGoalHours}h • Meta anual: ${selectedServiceProfile.annualGoalHours}h (${selectedServiceProfile.monthlyGoalHours}h × 12)"
+                )
             } else if (selectedServiceProfile.monthlyGoalHours > 0) {
-                "Objectif mensuel : ${selectedServiceProfile.monthlyGoalHours}h • Aucun objectif annuel pour ce profil"
+                L(
+                    "Objectif mensuel : ${selectedServiceProfile.monthlyGoalHours}h • Aucun objectif annuel pour ce profil",
+                    "Monthly goal: ${selectedServiceProfile.monthlyGoalHours}h • No annual goal for this profile",
+                    "Meta mensual: ${selectedServiceProfile.monthlyGoalHours}h • Sin meta anual para este perfil"
+                )
             } else {
-                "Aucun objectif fixe requis (suivi libre de vos heures)"
+                L(
+                    "Aucun objectif fixe requis (suivi libre de vos heures)",
+                    "No fixed goal required (flexible hour tracking)",
+                    "Sin meta fija requerida (seguimiento libre de tus horas)"
+                )
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
@@ -586,7 +703,11 @@ fun FamilyOnboardingScreen(
         Spacer(modifier = Modifier.height(18.dp))
 
         Text(
-            text = "3. Foyer familial (Culte familial uniquement)",
+            text = L(
+                "3. Foyer familial (Culte familial uniquement)",
+                "3. Family household (Family Worship only)",
+                "3. Hogar familiar (solo Adoración en familia)"
+            ),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
@@ -599,7 +720,7 @@ fun FamilyOnboardingScreen(
             FilterChip(
                 selected = !joinExistingMode,
                 onClick = { joinExistingMode = false },
-                label = { Text("Créer un foyer", fontSize = 13.sp) },
+                label = { Text(L("Créer un foyer", "Create household", "Crear hogar"), fontSize = 13.sp) },
                 modifier = Modifier
                     .weight(1f)
                     .desktopPointerHover()
@@ -607,7 +728,7 @@ fun FamilyOnboardingScreen(
             FilterChip(
                 selected = joinExistingMode,
                 onClick = { joinExistingMode = true },
-                label = { Text("Rejoindre un foyer", fontSize = 13.sp) },
+                label = { Text(L("Rejoindre un foyer", "Join household", "Unirse a un hogar"), fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 modifier = Modifier
                     .weight(1f)
@@ -621,7 +742,7 @@ fun FamilyOnboardingScreen(
             OutlinedTextField(
                 value = familyName,
                 onValueChange = { familyName = it },
-                label = { Text("Nom du foyer (ex: Foyer Lukolongo)") },
+                label = { Text(L("Nom du foyer (ex: Foyer Lukolongo)", "Household name (e.g. Smith Family)", "Nombre del hogar (ej. Familia García)")) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -630,7 +751,7 @@ fun FamilyOnboardingScreen(
             OutlinedTextField(
                 value = joinCode,
                 onValueChange = { joinCode = it.uppercase() },
-                label = { Text("Code foyer partagé par votre conjoint(e) (FAM_...)") },
+                label = { Text(L("Code foyer partagé par votre conjoint(e) (FAM_...)", "Household code shared by your spouse (FAM_...)", "Código de hogar compartido por tu cónyuge (FAM_...)")) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
@@ -658,7 +779,11 @@ fun FamilyOnboardingScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Seul le Culte familial est visible par les membres de votre foyer. Votre Étude individuelle et vos heures de Service restent strictement privées.",
+                    text = L(
+                        "Seul le Culte familial est visible par les membres de votre foyer. Votre Étude individuelle et vos heures de Service restent strictement privées.",
+                        "Only Family Worship is visible to household members. Your Personal Study and Ministry hours remain strictly private.",
+                        "Solo la Adoración en familia es visible para los miembros de tu hogar. Tu Estudio personal y tus horas de Servicio siguen siendo estrictamente privados."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
@@ -683,11 +808,12 @@ fun FamilyOnboardingScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
+        val fallbackName = L("Frère / Sœur", "Brother / Sister", "Hermano / Hermana")
         Button(
             enabled = !isSaving && (!joinExistingMode || joinCode.isNotBlank()),
             onClick = {
                 onSave(
-                    displayName.ifBlank { "Frère / Sœur" },
+                    displayName.ifBlank { fallbackName },
                     email,
                     selectedFamilyType,
                     if (selectedFamilyType.supportsChildren) childrenAges.toList() else emptyList(),
@@ -710,10 +836,10 @@ fun FamilyOnboardingScreen(
                     strokeWidth = 2.dp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Text("Configuration en cours…")
+                Text(L("Configuration en cours…", "Setting up…", "Configurando…"))
             } else {
                 Text(
-                    text = "Accéder à mon programme",
+                    text = L("Accéder à mon programme", "Open my program", "Acceder a mi programa"),
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -739,26 +865,36 @@ fun FamilyOnboardingScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Composer votre foyer",
+                        text = L("Composer votre foyer", "Set up your household", "Configura tu hogar"),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Le Culte familial reste varié tout en s'enrichissant selon votre foyer.",
+                        text = L(
+                            "Le Culte familial reste varié tout en s'enrichissant selon votre foyer.",
+                            "Family Worship stays varied while adapting to your household.",
+                            "La Adoración en familia sigue variada y se enriquece según tu hogar."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = onSignOut,
-                    modifier = Modifier.desktopPointerHover()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                        contentDescription = "Changer de compte",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    LanguageMenuButton(compact = true)
+                    IconButton(
+                        onClick = onSignOut,
+                        modifier = Modifier.desktopPointerHover()
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                            contentDescription = L("Changer de compte", "Switch account", "Cambiar de cuenta"),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -807,7 +943,7 @@ fun ChildrenAgesEditorCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Nombre d'enfants",
+                    text = L("Nombre d'enfants", "Number of children", "Número de hijos"),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -817,7 +953,7 @@ fun ChildrenAgesEditorCard(
                         enabled = childrenCount > 1,
                         modifier = Modifier.testTag("children_count_decrease")
                     ) {
-                        Icon(Icons.Default.Remove, contentDescription = "Diminuer le nombre d'enfants")
+                        Icon(Icons.Default.Remove, contentDescription = L("Diminuer le nombre d'enfants", "Decrease number of children", "Reducir número de hijos"))
                     }
                     Text(
                         text = "$childrenCount",
@@ -830,7 +966,7 @@ fun ChildrenAgesEditorCard(
                         enabled = childrenCount < 10,
                         modifier = Modifier.testTag("children_count_increase")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Augmenter le nombre d'enfants")
+                        Icon(Icons.Default.Add, contentDescription = L("Augmenter le nombre d'enfants", "Increase number of children", "Aumentar número de hijos"))
                     }
                 }
             }
@@ -839,9 +975,9 @@ fun ChildrenAgesEditorCard(
 
             childrenAges.forEachIndexed { index, age ->
                 val bracketLabel = when {
-                    age < 6 -> "Tout-petit"
-                    age <= 11 -> "Enfant"
-                    else -> "Ado"
+                    age < 6 -> L("Tout-petit", "Toddler", "Pequeño/a")
+                    age <= 11 -> L("Enfant", "Child", "Niño/a")
+                    else -> L("Ado", "Teen", "Joven")
                 }
                 Row(
                     modifier = Modifier
@@ -852,7 +988,7 @@ fun ChildrenAgesEditorCard(
                 ) {
                     Column {
                         Text(
-                            text = "Enfant ${index + 1}",
+                            text = L("Enfant ${index + 1}", "Child ${index + 1}", "Hijo/a ${index + 1}"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
@@ -867,10 +1003,10 @@ fun ChildrenAgesEditorCard(
                             onClick = { onChangeAge(index, age - 1) },
                             enabled = age > 0
                         ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Âge -1")
+                            Icon(Icons.Default.Remove, contentDescription = L("Âge -1", "Age -1", "Edad -1"))
                         }
                         Text(
-                            text = "$age ans",
+                            text = L("$age ans", "$age yrs", "$age años"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.width(54.dp),
@@ -880,7 +1016,7 @@ fun ChildrenAgesEditorCard(
                             onClick = { onChangeAge(index, age + 1) },
                             enabled = age < 25
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Âge +1")
+                            Icon(Icons.Default.Add, contentDescription = L("Âge +1", "Age +1", "Edad +1"))
                         }
                     }
                 }
@@ -901,8 +1037,10 @@ fun FamilySettingsDialog(
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
+    val defaultHouseholdName = L("Mon foyer", "My household", "Mi hogar")
     var familyName by remember(familyHousehold?.familyName) {
-        mutableStateOf(familyHousehold?.familyName ?: "Mon foyer")
+        mutableStateOf(familyHousehold?.familyName ?: defaultHouseholdName)
     }
     var selectedType by remember(userProfile.familyType) {
         mutableStateOf(FamilyType.fromCode(userProfile.familyType))
@@ -929,7 +1067,7 @@ fun FamilySettingsDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.FamilyRestroom, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Foyer & Compte", fontWeight = FontWeight.Bold)
+                Text(L("Foyer & Compte", "Household & Account", "Hogar y Cuenta"), fontWeight = FontWeight.Bold)
             }
         },
         text = {
@@ -965,39 +1103,53 @@ fun FamilySettingsDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Code foyer : ${userProfile.familyId}",
+                                        text = L(
+                                            "Code foyer : ${userProfile.familyId}",
+                                            "Household code: ${userProfile.familyId}",
+                                            "Código de hogar: ${userProfile.familyId}"
+                                        ),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     val membersCount = familyHousehold?.members?.size ?: 1
                                     Text(
-                                        text = "$membersCount membre(s) connecté(s) au Culte familial",
+                                        text = L(
+                                            "$membersCount membre(s) connecté(s) au Culte familial",
+                                            "$membersCount member(s) connected to Family Worship",
+                                            "$membersCount miembro(s) conectado(s) a Adoración en familia"
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                val codeLabel = L("Code foyer", "Household code", "Código de hogar")
                                 IconButton(
                                     onClick = {
                                         NotesExportAndShareHelper.copyToClipboard(
                                             context,
-                                            "Code foyer",
+                                            codeLabel,
                                             userProfile.familyId
                                         )
                                     }
                                 ) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copier le code")
+                                    Icon(Icons.Default.ContentCopy, contentDescription = L("Copier le code", "Copy code", "Copiar código"))
                                 }
+                                val inviteMsg = L(
+                                    "Rejoins notre Culte familial sur l'application Culte et Étude avec le code : ${userProfile.familyId}",
+                                    "Join our Family Worship on the Worship & Study app with code: ${userProfile.familyId}",
+                                    "Únete a nuestra Adoración en familia en Adoración y Estudio con el código: ${userProfile.familyId}"
+                                )
                                 IconButton(
                                     onClick = {
                                         NotesExportAndShareHelper.shareTextMessage(
                                             context,
-                                            "Rejoins notre Culte familial sur l'application Culte et Étude avec le code : ${userProfile.familyId}",
+                                            inviteMsg,
                                             null
                                         )
                                     }
                                 ) {
-                                    Icon(Icons.Default.Share, contentDescription = "Inviter mon conjoint")
+                                    Icon(Icons.Default.Share, contentDescription = L("Inviter mon conjoint", "Invite spouse", "Invitar a mi cónyuge"))
                                 }
                             }
                         }
@@ -1014,20 +1166,20 @@ fun FamilySettingsDialog(
                     ) {
                         Icon(Icons.Default.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Administration : valider les thèmes communautaires")
+                        Text(L("Administration : valider les thèmes communautaires", "Admin: review community topics", "Administración: validar temas comunitarios"))
                     }
                 }
 
                 OutlinedTextField(
                     value = familyName,
                     onValueChange = { familyName = it },
-                    label = { Text("Nom du foyer") },
+                    label = { Text(L("Nom du foyer", "Household name", "Nombre del hogar")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Text(
-                    text = "Adapter la composition familiale",
+                    text = L("Adapter la composition familiale", "Update family composition", "Adaptar la composición familiar"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -1046,7 +1198,7 @@ fun FamilySettingsDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(type.labelFr, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                            Text(type.localizedLabel(appLanguage), fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
                             if (active) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             }
@@ -1069,7 +1221,7 @@ fun FamilySettingsDialog(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Se déconnecter")
+                    Text(L("Se déconnecter", "Sign out", "Cerrar sesión"))
                 }
             }
         },
@@ -1085,12 +1237,12 @@ fun FamilySettingsDialog(
                     onDismiss()
                 }
             ) {
-                Text("Enregistrer")
+                Text(L("Enregistrer", "Save", "Guardar"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fermer")
+                Text(L("Fermer", "Close", "Cerrar"))
             }
         }
     )
@@ -1109,20 +1261,21 @@ fun FamilyProfileConfigScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     onSaveServiceProfile: (ServiceProfile) -> Unit = {},
+    biblePlanConfig: BiblePlanConfig = BiblePlanConfig(),
+    onSaveBiblePlanConfig: (BiblePlanDuration, BiblePlanOrder, startToday: Boolean) -> Unit = { _, _, _ -> },
+    onOpenReminders: () -> Unit = {},
     backupRestoreContent: (@Composable () -> Unit)? = null
 ) {
     BackHandler(onBack = onNavigateBack)
 
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val adaptiveInfo = LocalAdaptiveWindowInfo.current
-    val savedServiceProfile = remember(userProfile.serviceProfile) {
-        ServiceProfile.fromCode(userProfile.serviceProfile)
-    }
-    var selectedServiceProfile by remember(userProfile.serviceProfile) {
-        mutableStateOf(ServiceProfile.fromCode(userProfile.serviceProfile))
-    }
-    var familyName by remember(familyHousehold?.familyName) {
-        mutableStateOf(familyHousehold?.familyName ?: "Mon foyer")
+    val defaultHouseholdName = L("Mon foyer", "My household", "Mi hogar")
+
+    // Situation 1 : Culte familial
+    var familyName by remember(familyHousehold?.familyName, appLanguage) {
+        mutableStateOf(familyHousehold?.familyName ?: defaultHouseholdName)
     }
     var selectedType by remember(userProfile.familyType) {
         mutableStateOf(FamilyType.fromCode(userProfile.familyType))
@@ -1137,6 +1290,44 @@ fun FamilyProfileConfigScreen(
         }
     }
 
+    val initialSituationConfig = remember(context) {
+        UserSituationPreferences.ensureLaunchAnchorInitialized(context)
+    }
+    var familyWorshipDay by remember(initialSituationConfig.familyWorshipDayOfWeek) {
+        mutableIntStateOf(initialSituationConfig.familyWorshipDayOfWeek)
+    }
+    var familyDurationMinutes by remember(initialSituationConfig.familySessionDurationMinutes) {
+        mutableIntStateOf(initialSituationConfig.familySessionDurationMinutes)
+    }
+    var familyFocusTopics by remember(initialSituationConfig.familyFocusTopics) {
+        mutableStateOf(initialSituationConfig.familyFocusTopics)
+    }
+
+    // Situation 2 : Étude individuelle
+    var personalDurationMinutes by remember(initialSituationConfig.personalSessionDurationMinutes) {
+        mutableIntStateOf(initialSituationConfig.personalSessionDurationMinutes)
+    }
+    var personalFocusTopics by remember(initialSituationConfig.personalFocusTopics) {
+        mutableStateOf(initialSituationConfig.personalFocusTopics)
+    }
+
+    // Situation 3 : Lecture de la Bible
+    var selectedBibleDuration by remember(biblePlanConfig.duration) {
+        mutableStateOf(biblePlanConfig.duration)
+    }
+    var selectedBibleOrder by remember(biblePlanConfig.order) {
+        mutableStateOf(biblePlanConfig.order)
+    }
+    var restartBibleToday by remember { mutableStateOf(false) }
+
+    // Situation 4 : Service
+    val savedServiceProfile = remember(userProfile.serviceProfile) {
+        ServiceProfile.fromCode(userProfile.serviceProfile)
+    }
+    var selectedServiceProfile by remember(userProfile.serviceProfile) {
+        mutableStateOf(ServiceProfile.fromCode(userProfile.serviceProfile))
+    }
+
     fun syncCount(newCount: Int) {
         val clamped = newCount.coerceIn(1, 10)
         while (ages.size < clamped) ages.add(7)
@@ -1144,178 +1335,558 @@ fun FamilyProfileConfigScreen(
     }
 
     val activeAges = if (selectedType.supportsChildren) ages.toList() else emptyList()
-    val detectedBrackets = remember(selectedType, activeAges.toList()) {
-        FamilyProgramTailor.describeAgeBrackets(selectedType.code, activeAges)
-    }
-    val liveSuggestedThemes = remember(selectedType, activeAges.toList()) {
-        FamilyProgramTailor.getTailoredSuggestions(selectedType.code, activeAges)
+    val detectedBrackets = remember(selectedType, activeAges.toList(), appLanguage) {
+        FamilyProgramTailor.describeAgeBrackets(selectedType.code, activeAges, appLanguage)
     }
 
-    val leftFormColumn: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            OutlinedTextField(
-                value = familyName,
-                onValueChange = { familyName = it },
-                label = { Text("Nom du foyer") },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("family_config_name_input")
-            )
+    val weekDaysOrdered = remember {
+        listOf(
+            Calendar.MONDAY,
+            Calendar.TUESDAY,
+            Calendar.WEDNESDAY,
+            Calendar.THURSDAY,
+            Calendar.FRIDAY,
+            Calendar.SATURDAY,
+            Calendar.SUNDAY
+        )
+    }
 
-            Text(
-                text = "Composition du foyer",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FamilyType.entries.forEach { type ->
-                    val isSelected = selectedType == type
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .desktopPointerHover()
-                            .clickable { selectedType = type }
-                            .testTag("config_family_type_${type.code}"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            }
-                        ),
-                        border = BorderStroke(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                        )
+    val familySituationCard: @Composable () -> Unit = {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_situation_family_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.FamilyRestroom,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = L("1. Culte familial", "1. Family Worship", "1. Adoración en familia"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = L(
+                                "Composition du foyer, jour, durée et besoins pour guider l'IA",
+                                "Household setup, day, duration, and focus topics for AI generation",
+                                "Composición del hogar, día, duración y necesidades para la IA"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = familyName,
+                    onValueChange = { familyName = it },
+                    label = { Text(L("Nom du foyer", "Household name", "Nombre del hogar")) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("family_config_name_input")
+                )
+
+                Text(
+                    text = L("Composition du foyer", "Household composition", "Composición del hogar"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FamilyType.entries.forEach { type ->
+                        val isSelected = selectedType == type
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .desktopPointerHover()
+                                .clickable { selectedType = type }
+                                .testTag("config_family_type_${type.code}"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                }
+                            ),
+                            border = BorderStroke(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                            )
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = type.labelFr,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = type.subtitleFr,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Sélectionné",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = type.localizedLabel(appLanguage),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = type.localizedSubtitle(appLanguage),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = L("Sélectionné", "Selected", "Seleccionado"),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if (selectedType.supportsChildren) {
+                if (selectedType.supportsChildren) {
+                    Text(
+                        text = L("Nombre d'enfants et âge de chacun", "Number and ages of children", "Número y edades de los hijos"),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    ChildrenAgesEditorCard(
+                        childrenCount = ages.size,
+                        childrenAges = ages,
+                        onChangeCount = { syncCount(it) },
+                        onChangeAge = { idx, newAge -> ages[idx] = newAge.coerceIn(0, 25) }
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    detectedBrackets.forEach { bracket ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = bracket,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+
                 Text(
-                    text = "Nombre d'enfants et âge de chacun",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = L("Jour habituel du culte familial", "Preferred Family Worship day", "Día habitual de adoración en familia"),
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
-                ChildrenAgesEditorCard(
-                    childrenCount = ages.size,
-                    childrenAges = ages,
-                    onChangeCount = { syncCount(it) },
-                    onChangeAge = { idx, newAge -> ages[idx] = newAge.coerceIn(0, 25) }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    weekDaysOrdered.forEach { day ->
+                        val active = familyWorshipDay == day
+                        FilterChip(
+                            selected = active,
+                            onClick = { familyWorshipDay = day },
+                            label = {
+                                Text(
+                                    text = UserSituationPreferences.localizedDayOfWeekLabel(day, appLanguage),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .desktopPointerHover()
+                                .testTag("family_day_chip_$day")
+                        )
+                    }
+                }
+
+                Text(
+                    text = L("Durée de la séance", "Session duration", "Duración de la sesión"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(60, 75, 90, 120).forEach { mins ->
+                        val active = familyDurationMinutes == mins
+                        FilterChip(
+                            selected = active,
+                            onClick = { familyDurationMinutes = mins },
+                            label = {
+                                Text(
+                                    text = "$mins min",
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .desktopPointerHover()
+                                .testTag("family_duration_chip_$mins")
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = familyFocusTopics,
+                    onValueChange = { familyFocusTopics = it },
+                    label = {
+                        Text(
+                            L(
+                                "Besoins / thèmes prioritaires du foyer (optionnel)",
+                                "Household needs / priority themes (optional)",
+                                "Necesidades / temas prioritarios del hogar (opcional)"
+                            )
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            L(
+                                "Ex. préparer les réunions, encourager les enfants, paix dans le couple…",
+                                "E.g. meeting preparation, encouraging kids, communication…",
+                                "Ej. preparar reuniones, animar a los hijos, comunicación…"
+                            ),
+                            fontSize = 12.sp
+                        )
+                    },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("family_focus_topics_input")
                 )
             }
         }
     }
 
-    val rightPreviewAndActionsColumn: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
+    val personalSituationCard: @Composable () -> Unit = {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_situation_personal_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Column {
-                            Text(
-                                text = "Aperçu des thèmes proposés (${liveSuggestedThemes.size} idées variées)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Mélange thèmes bibliques diversifiés et idées adaptées à ce foyer",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        detectedBrackets.forEach { bracket ->
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = bracket,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
-
-                    liveSuggestedThemes.take(if (adaptiveInfo.showTwoPane) 6 else 4).forEach { idea ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = idea.title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "${idea.category} · ${idea.references}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = L("2. Étude individuelle", "2. Personal Study", "2. Estudio personal"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = L(
+                                "Objectif hebdomadaire, thèmes personnels et rappels",
+                                "Weekly study duration, personal needs, and reminders",
+                                "Duración semanal, temas personales y recordatorios"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
-            }
 
+                Text(
+                    text = L("Durée cible par séance", "Target duration per session", "Duración objetivo por sesión"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(60, 75, 90, 120).forEach { mins ->
+                        val active = personalDurationMinutes == mins
+                        FilterChip(
+                            selected = active,
+                            onClick = { personalDurationMinutes = mins },
+                            label = {
+                                Text(
+                                    text = "$mins min",
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .desktopPointerHover()
+                                .testTag("personal_duration_chip_$mins")
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = personalFocusTopics,
+                    onValueChange = { personalFocusTopics = it },
+                    label = {
+                        Text(
+                            L(
+                                "Besoins / axes de progression personnelle (optionnel)",
+                                "Personal spiritual needs / goals (optional)",
+                                "Necesidades / metas personales (opcional)"
+                            )
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            L(
+                                "Ex. prière, prophéties, prédication, qualités chrétiennes…",
+                                "E.g. prayer, prophecies, ministry, Christian qualities…",
+                                "Ej. oración, profecías, predicación, cualidades cristianas…"
+                            ),
+                            fontSize = 12.sp
+                        )
+                    },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("personal_focus_topics_input")
+                )
+
+                OutlinedButton(
+                    onClick = onOpenReminders,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .desktopPointerHover()
+                        .testTag("settings_open_reminders_button")
+                ) {
+                    Icon(Icons.Default.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        L(
+                            "Configurer les rappels d'étude & de culte",
+                            "Configure study & worship reminders",
+                            "Configurar recordatorios de estudio"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    val bibleSituationCard: @Composable () -> Unit = {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_situation_bible_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.MenuBook,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = L("3. Lecture de la Bible", "3. Bible Reading", "3. Lectura de la Biblia"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = L(
+                                "Rythme, ordre des livres et ancrage sur la semaine actuelle",
+                                "Pace, book order, and current-week schedule start",
+                                "Ritmo, orden de los libros e inicio en la semana actual"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Text(
+                    text = L("Durée du programme biblique", "Bible plan duration", "Duración del plan bíblico"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BiblePlanDuration.entries.forEach { dur ->
+                        val active = selectedBibleDuration == dur
+                        FilterChip(
+                            selected = active,
+                            onClick = { selectedBibleDuration = dur },
+                            label = {
+                                Text(
+                                    text = dur.localizedLabel(appLanguage),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .desktopPointerHover()
+                                .testTag("settings_bible_duration_${dur.code}")
+                        )
+                    }
+                }
+                Text(
+                    text = selectedBibleDuration.localizedPaceHint(appLanguage),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text(
+                    text = L("Ordre de lecture", "Reading order", "Orden de lectura"),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BiblePlanOrder.entries.forEach { order ->
+                        val active = selectedBibleOrder == order
+                        FilterChip(
+                            selected = active,
+                            onClick = { selectedBibleOrder = order },
+                            label = {
+                                Text(
+                                    text = order.localizedLabel(appLanguage),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .desktopPointerHover()
+                                .testTag("settings_bible_order_${order.code}")
+                        )
+                    }
+                }
+                Text(
+                    text = selectedBibleOrder.localizedDescription(appLanguage),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                FilterChip(
+                    selected = restartBibleToday,
+                    onClick = { restartBibleToday = !restartBibleToday },
+                    label = {
+                        Text(
+                            text = L(
+                                "Réaligner le début du plan sur aujourd'hui",
+                                "Reset plan start date to today",
+                                "Reiniciar el inicio del plan a hoy"
+                            ),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .desktopPointerHover()
+                        .testTag("settings_bible_start_today_chip")
+                )
+            }
+        }
+    }
+
+    val saveAndAccountColumn: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
                 enabled = !isSaving,
                 onClick = {
+                    UserSituationPreferences.saveFamilyPreferences(
+                        context = context,
+                        worshipDayOfWeek = familyWorshipDay,
+                        durationMinutes = familyDurationMinutes,
+                        focusTopics = familyFocusTopics
+                    )
+                    UserSituationPreferences.savePersonalPreferences(
+                        context = context,
+                        durationMinutes = personalDurationMinutes,
+                        focusTopics = personalFocusTopics
+                    )
+                    if (selectedBibleDuration != biblePlanConfig.duration ||
+                        selectedBibleOrder != biblePlanConfig.order ||
+                        restartBibleToday
+                    ) {
+                        onSaveBiblePlanConfig(selectedBibleDuration, selectedBibleOrder, restartBibleToday)
+                    }
                     if (selectedServiceProfile != savedServiceProfile) {
                         onSaveServiceProfile(selectedServiceProfile)
                     }
@@ -1340,10 +1911,14 @@ fun FamilyProfileConfigScreen(
                         strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Enregistrement…")
+                    Text(L("Enregistrement…", "Saving…", "Guardando…"))
                 } else {
                     Text(
-                        text = "Enregistrer et adapter le programme",
+                        text = L(
+                            "Enregistrer les profils (4 situations)",
+                            "Save all profiles (4 situations)",
+                            "Guardar perfiles (4 situaciones)"
+                        ),
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1359,7 +1934,7 @@ fun FamilyProfileConfigScreen(
                 ) {
                     Icon(Icons.Default.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Administration : valider les thèmes communautaires")
+                    Text(L("Administration : valider les thèmes communautaires", "Admin: review community topics", "Administración: validar temas comunitarios"))
                 }
             }
 
@@ -1372,7 +1947,7 @@ fun FamilyProfileConfigScreen(
             ) {
                 Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Se déconnecter")
+                Text(L("Se déconnecter", "Sign out", "Cerrar sesión"))
             }
         }
     }
@@ -1389,12 +1964,16 @@ fun FamilyProfileConfigScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Paramètres & Profils",
+                            text = L("Paramètres · 4 Situations", "Settings · 4 Situations", "Ajustes · 4 Situaciones"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Profil de prédication, objectifs horaires, apparence et foyer",
+                            text = L(
+                                "Culte familial, Étude individuelle, Lecture biblique, Service et Préférences",
+                                "Family Worship, Personal Study, Bible Reading, Ministry, and Preferences",
+                                "Adoración, Estudio personal, Lectura bíblica, Servicio y Preferencias"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1404,10 +1983,11 @@ fun FamilyProfileConfigScreen(
                     IconButton(
                         onClick = onNavigateBack,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .desktopPointerHover()
                             .testTag("family_profile_back_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = L("Retour", "Back", "Volver"))
                     }
                 }
             )
@@ -1422,17 +2002,51 @@ fun FamilyProfileConfigScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
-                modifier = Modifier.widthIn(max = if (adaptiveInfo.showTwoPane) 1080.dp else 600.dp),
+                modifier = Modifier.widthIn(max = if (adaptiveInfo.showTwoPane) 1080.dp else 640.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Formulaire : Profil de prédication & calcul automatique des objectifs mensuel et annuel
-                ServiceProfileSettingsCard(
-                    selectedProfile = selectedServiceProfile,
-                    savedProfile = savedServiceProfile,
-                    isSaving = isSaving,
-                    onSelectProfile = { selectedServiceProfile = it },
-                    onSaveProfile = { onSaveServiceProfile(selectedServiceProfile) }
-                )
+                if (adaptiveInfo.showTwoPane) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            familySituationCard()
+                            bibleSituationCard()
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            personalSituationCard()
+                            ServiceProfileSettingsCard(
+                                selectedProfile = selectedServiceProfile,
+                                savedProfile = savedServiceProfile,
+                                isSaving = isSaving,
+                                onSelectProfile = { selectedServiceProfile = it },
+                                onSaveProfile = { onSaveServiceProfile(selectedServiceProfile) }
+                            )
+                        }
+                    }
+                } else {
+                    familySituationCard()
+                    personalSituationCard()
+                    bibleSituationCard()
+                    ServiceProfileSettingsCard(
+                        selectedProfile = selectedServiceProfile,
+                        savedProfile = savedServiceProfile,
+                        isSaving = isSaving,
+                        onSelectProfile = { selectedServiceProfile = it },
+                        onSaveProfile = { onSaveServiceProfile(selectedServiceProfile) }
+                    )
+                }
+
+                // Langue : Français, English, Español
+                LanguageSettingsCard()
 
                 // Apparence : Mode clair (dégradé beige), sombre ou système
                 Card(
@@ -1446,12 +2060,16 @@ fun FamilyProfileConfigScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Apparence de l'application",
+                            text = L("Apparence de l'application", "App appearance", "Apariencia de la aplicación"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Choisissez entre le thème clair (dégradé beige doux), le mode sombre ou le réglage du système.",
+                            text = L(
+                                "Choisissez entre le thème clair (dégradé beige doux), le mode sombre ou le réglage du système.",
+                                "Choose between the light theme (warm cream), dark mode, or system setting.",
+                                "Elige entre el tema claro (tono crema suave), el modo oscuro o el ajuste del sistema."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1460,9 +2078,9 @@ fun FamilyProfileConfigScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(
-                                Triple(AppThemeMode.LIGHT, "Clair · Beige", Icons.Default.LightMode),
-                                Triple(AppThemeMode.DARK, "Sombre", Icons.Default.DarkMode),
-                                Triple(AppThemeMode.SYSTEM, "Système", Icons.Default.BrightnessAuto)
+                                Triple(AppThemeMode.LIGHT, L("Clair · Beige", "Light · Warm", "Claro · Cálido"), Icons.Default.LightMode),
+                                Triple(AppThemeMode.DARK, L("Sombre", "Dark", "Oscuro"), Icons.Default.DarkMode),
+                                Triple(AppThemeMode.SYSTEM, L("Système", "System", "Sistema"), Icons.Default.BrightnessAuto)
                             ).forEach { (mode, label, icon) ->
                                 FilterChip(
                                     selected = currentThemeMode == mode,
@@ -1508,64 +2126,62 @@ fun FamilyProfileConfigScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Code foyer : ${userProfile.familyId}",
+                                        text = L(
+                                            "Code foyer : ${userProfile.familyId}",
+                                            "Household code: ${userProfile.familyId}",
+                                            "Código de hogar: ${userProfile.familyId}"
+                                        ),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     val membersCount = familyHousehold?.members?.size ?: 1
                                     Text(
-                                        text = "$membersCount membre(s) partagent le Culte familial",
+                                        text = L(
+                                            "$membersCount membre(s) partagent le Culte familial",
+                                            "$membersCount member(s) share Family Worship",
+                                            "$membersCount miembro(s) comparten Adoración en familia"
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                val codeLabel = L("Code foyer", "Household code", "Código de hogar")
                                 IconButton(
                                     onClick = {
                                         NotesExportAndShareHelper.copyToClipboard(
                                             context,
-                                            "Code foyer",
+                                            codeLabel,
                                             userProfile.familyId
                                         )
                                     },
                                     modifier = Modifier.desktopPointerHover()
                                 ) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copier le code foyer")
+                                    Icon(Icons.Default.ContentCopy, contentDescription = L("Copier le code foyer", "Copy household code", "Copiar código de hogar"))
                                 }
+                                val inviteMsg = L(
+                                    "Rejoins notre Culte familial sur l'application Culte et Étude avec le code : ${userProfile.familyId}",
+                                    "Join our Family Worship on the Worship & Study app with code: ${userProfile.familyId}",
+                                    "Únete a nuestra Adoración en familia en Adoración y Estudio con el código: ${userProfile.familyId}"
+                                )
                                 IconButton(
                                     onClick = {
                                         NotesExportAndShareHelper.shareTextMessage(
                                             context,
-                                            "Rejoins notre Culte familial sur l'application Culte et Étude avec le code : ${userProfile.familyId}",
+                                            inviteMsg,
                                             null
                                         )
                                     },
                                     modifier = Modifier.desktopPointerHover()
                                 ) {
-                                    Icon(Icons.Default.Share, contentDescription = "Partager le code foyer")
+                                    Icon(Icons.Default.Share, contentDescription = L("Partager le code foyer", "Share household code", "Compartir código de hogar"))
                                 }
                             }
                         }
                     }
                 }
 
-                if (adaptiveInfo.showTwoPane) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            leftFormColumn()
-                        }
-                        Box(modifier = Modifier.weight(1f)) {
-                            rightPreviewAndActionsColumn()
-                        }
-                    }
-                } else {
-                    leftFormColumn()
-                    rightPreviewAndActionsColumn()
-                }
+                saveAndAccountColumn()
 
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -1583,6 +2199,7 @@ fun ServiceProfileSettingsCard(
     onSaveProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = LocalAppLanguage.current
     val selectedCategory = selectedProfile.category
     val categoryProfiles = remember(selectedCategory) {
         ServiceProfile.profilesForCategory(selectedCategory)
@@ -1624,12 +2241,16 @@ fun ServiceProfileSettingsCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Profil de prédication",
+                        text = L("Profil de prédication", "Ministry Profile", "Perfil de predicación"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Définissez votre statut pour calculer automatiquement vos objectifs mensuel et annuel",
+                        text = L(
+                            "Définissez votre statut pour calculer automatiquement vos objectifs mensuel et annuel",
+                            "Set your status to automatically calculate monthly and annual hour goals",
+                            "Define tu estado para calcular automáticamente tus metas mensuales y anuales"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1637,7 +2258,7 @@ fun ServiceProfileSettingsCard(
             }
 
             Text(
-                text = "1. Statut de prédication",
+                text = L("1. Statut de prédication", "1. Ministry status", "1. Estado de predicación"),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -1658,7 +2279,7 @@ fun ServiceProfileSettingsCard(
                         },
                         label = {
                             Text(
-                                text = category.labelFr,
+                                text = category.localizedLabel(appLanguage),
                                 fontSize = 12.5.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             )
@@ -1681,7 +2302,7 @@ fun ServiceProfileSettingsCard(
             }
 
             Text(
-                text = selectedCategory.descriptionFr,
+                text = selectedCategory.localizedDescription(appLanguage),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1689,7 +2310,11 @@ fun ServiceProfileSettingsCard(
             AnimatedVisibility(visible = categoryProfiles.size > 1) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "2. Engagement horaire mensuel (${selectedCategory.labelFr})",
+                        text = L(
+                            "2. Engagement horaire mensuel (${selectedCategory.localizedLabel(appLanguage)})",
+                            "2. Monthly hour goal (${selectedCategory.localizedLabel(appLanguage)})",
+                            "2. Compromiso horario mensual (${selectedCategory.localizedLabel(appLanguage)})"
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1705,7 +2330,7 @@ fun ServiceProfileSettingsCard(
                                 onClick = { onSelectProfile(tier) },
                                 label = {
                                     Text(
-                                        text = "${tier.monthlyGoalHours}h / mois",
+                                        text = L("${tier.monthlyGoalHours}h / mois", "${tier.monthlyGoalHours}h / mo", "${tier.monthlyGoalHours}h / mes"),
                                         fontWeight = if (isSelectedTier) FontWeight.Bold else FontWeight.Medium
                                     )
                                 },
@@ -1736,7 +2361,7 @@ fun ServiceProfileSettingsCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Objectifs calculés automatiquement",
+                            text = L("Objectifs calculés automatiquement", "Auto-calculated goals", "Metas calculadas automáticamente"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -1746,7 +2371,7 @@ fun ServiceProfileSettingsCard(
                             color = MaterialTheme.colorScheme.surface
                         ) {
                             Text(
-                                text = selectedProfile.indicativeWeeklyLabelFr,
+                                text = selectedProfile.localizedIndicativeWeeklyLabel(appLanguage),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1780,23 +2405,23 @@ fun ServiceProfileSettingsCard(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Objectif mensuel",
+                                        text = L("Objectif mensuel", "Monthly goal", "Meta mensual"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Text(
                                     text = if (selectedProfile.monthlyGoalHours > 0) {
-                                        "${selectedProfile.monthlyGoalHours}h / mois"
+                                        L("${selectedProfile.monthlyGoalHours}h / mois", "${selectedProfile.monthlyGoalHours}h / mo", "${selectedProfile.monthlyGoalHours}h / mes")
                                     } else {
-                                        "Suivi libre (0h)"
+                                        L("Suivi libre (0h)", "Flexible (0h)", "Seguimiento libre (0h)")
                                     },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = selectedProfile.labelFr,
+                                    text = selectedProfile.localizedLabel(appLanguage),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1824,16 +2449,16 @@ fun ServiceProfileSettingsCard(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Objectif annuel",
+                                        text = L("Objectif annuel", "Annual goal", "Meta anual"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Text(
                                     text = if (selectedProfile.hasAnnualGoal) {
-                                        "${selectedProfile.annualGoalHours}h / an"
+                                        L("${selectedProfile.annualGoalHours}h / an", "${selectedProfile.annualGoalHours}h / yr", "${selectedProfile.annualGoalHours}h / año")
                                     } else {
-                                        "Non requis"
+                                        L("Non requis", "Not required", "No requerido")
                                     },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
@@ -1845,9 +2470,9 @@ fun ServiceProfileSettingsCard(
                                 )
                                 Text(
                                     text = if (selectedProfile.hasAnnualGoal) {
-                                        "${selectedProfile.monthlyGoalHours}h × 12 mois"
+                                        L("${selectedProfile.monthlyGoalHours}h × 12 mois", "${selectedProfile.monthlyGoalHours}h × 12 mos", "${selectedProfile.monthlyGoalHours}h × 12 meses")
                                     } else {
-                                        "Profil sans quota annuel"
+                                        L("Profil sans quota annuel", "No annual quota", "Sin cuota anual")
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1876,9 +2501,13 @@ fun ServiceProfileSettingsCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = if (hasPendingChange) {
-                        "Enregistrer le profil de prédication"
+                        L("Enregistrer le profil de prédication", "Save ministry profile", "Guardar perfil de predicación")
                     } else {
-                        "Profil actif : ${savedProfile.labelFr}"
+                        L(
+                            "Profil actif : ${savedProfile.localizedLabel(appLanguage)}",
+                            "Active profile: ${savedProfile.localizedLabel(appLanguage)}",
+                            "Perfil activo: ${savedProfile.localizedLabel(appLanguage)}"
+                        )
                     },
                     fontWeight = FontWeight.Bold
                 )

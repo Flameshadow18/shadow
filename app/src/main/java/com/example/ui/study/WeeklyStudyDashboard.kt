@@ -71,6 +71,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.ThemeMaterialProgressEntity
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.StudyContentLocalization
+import com.example.i18n.txt
 import com.example.ui.adaptive.desktopPointerHover
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -132,11 +137,12 @@ object WeeklyStudyStatsHelper {
     fun computeWeeklySummary(
         readMaterials: List<ThemeMaterialProgressEntity>,
         weeksCount: Int = 8,
-        referenceTimeMillis: Long = System.currentTimeMillis()
+        referenceTimeMillis: Long = System.currentTimeMillis(),
+        lang: AppLanguage = LanguagePreferences.currentLanguage
     ): WeeklyRegularitySummary {
         val safeWeeksCount = weeksCount.coerceIn(1, 24)
         val isoFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val shortDateFormatter = SimpleDateFormat("d MMM", Locale.FRENCH)
+        val shortDateFormatter = SimpleDateFormat("d MMM", lang.locale)
 
         val validMaterials = readMaterials.filter { it.isRead && it.readAt > 0L }
         val groupedByWeekKey = validMaterials
@@ -159,14 +165,24 @@ object WeeklyStudyStatsHelper {
             val startShort = shortDateFormatter.format(startCal.time).replace(".", "")
             val endShort = shortDateFormatter.format(endCal.time).replace(".", "")
             val shortLabel = if (isCurrent) {
-                "Cette sem."
+                txt("Cette sem.", "This wk", "Esta sem.", lang)
             } else {
                 startShort
             }
             val rangeLabel = if (isCurrent) {
-                "Cette semaine ($startShort – $endShort)"
+                txt(
+                    "Cette semaine ($startShort – $endShort)",
+                    "This week ($startShort – $endShort)",
+                    "Esta semana ($startShort – $endShort)",
+                    lang
+                )
             } else {
-                "Sem. du $startShort au $endShort"
+                txt(
+                    "Sem. du $startShort au $endShort",
+                    "Week $startShort – $endShort",
+                    "Sem. del $startShort al $endShort",
+                    lang
+                )
             }
 
             WeeklyStudyBucket(
@@ -205,10 +221,10 @@ object WeeklyStudyStatsHelper {
         val regularityPct = ((activeWeeks * 100f) / safeWeeksCount.toFloat()).roundToInt()
 
         val labelFr = when {
-            validMaterials.isEmpty() -> "À démarrer"
-            regularityPct >= 75 && streak >= 3 -> "Très régulier"
-            regularityPct >= 50 || streak >= 2 -> "Régulier"
-            else -> "En progression"
+            validMaterials.isEmpty() -> txt("À démarrer", "Get started", "Por empezar", lang)
+            regularityPct >= 75 && streak >= 3 -> txt("Très régulier", "Very consistent", "Muy constante", lang)
+            regularityPct >= 50 || streak >= 2 -> txt("Régulier", "Consistent", "Constante", lang)
+            else -> txt("En progression", "Improving", "En progreso", lang)
         }
 
         return WeeklyRegularitySummary(
@@ -233,13 +249,15 @@ fun WeeklyStudyDashboardCard(
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = true
 ) {
+    val appLanguage = LocalAppLanguage.current
     var weeksRange by rememberSaveable { mutableIntStateOf(8) }
     var isExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
 
-    val summary = remember(readMaterials, weeksRange) {
+    val summary = remember(readMaterials, weeksRange, appLanguage) {
         WeeklyStudyStatsHelper.computeWeeklySummary(
             readMaterials = readMaterials,
-            weeksCount = weeksRange
+            weeksCount = weeksRange,
+            lang = appLanguage
         )
     }
 
@@ -253,6 +271,7 @@ fun WeeklyStudyDashboardCard(
     }
 
     val selectedBucket = summary.buckets.getOrNull(selectedBucketIndex)
+    val wkUnit = txt("sem.", "wk", "sem.", appLanguage)
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -267,7 +286,6 @@ fun WeeklyStudyDashboardCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // En-tête du tableau de bord hebdomadaire
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -290,7 +308,12 @@ fun WeeklyStudyDashboardCard(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.BarChart,
-                                contentDescription = "Tableau de bord hebdomadaire",
+                                contentDescription = txt(
+                                    "Tableau de bord hebdomadaire",
+                                    "Weekly study dashboard",
+                                    "Panel de estudio semanal",
+                                    appLanguage
+                                ),
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -298,13 +321,23 @@ fun WeeklyStudyDashboardCard(
                     }
                     Column {
                         Text(
-                            text = "Régularité d'étude par semaine",
+                            text = txt(
+                                "Régularité d'étude par semaine",
+                                "Weekly study consistency",
+                                "Constancia de estudio semanal",
+                                appLanguage
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Matières étudiées sur les $weeksRange dernières semaines · ${summary.activeWeeksCount}/$weeksRange sem. actives",
+                            text = txt(
+                                "Matières étudiées sur les $weeksRange dernières semaines · ${summary.activeWeeksCount}/$weeksRange sem. actives",
+                                "Materials studied over last $weeksRange weeks · ${summary.activeWeeksCount}/$weeksRange active wks",
+                                "Materiales estudiados en las últimas $weeksRange semanas · ${summary.activeWeeksCount}/$weeksRange sem. activas",
+                                appLanguage
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -339,7 +372,11 @@ fun WeeklyStudyDashboardCard(
                     }
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (isExpanded) "Réduire le graphique" else "Afficher le graphique",
+                        contentDescription = if (isExpanded) {
+                            txt("Réduire le graphique", "Collapse chart", "Contraer gráfico", appLanguage)
+                        } else {
+                            txt("Afficher le graphique", "Show chart", "Mostrar gráfico", appLanguage)
+                        },
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
@@ -348,7 +385,6 @@ fun WeeklyStudyDashboardCard(
 
             AnimatedVisibility(visible = isExpanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Sélecteur de période (4 / 8 / 12 semaines)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -359,7 +395,7 @@ fun WeeklyStudyDashboardCard(
                                 onClick = { weeksRange = count },
                                 label = {
                                     Text(
-                                        text = "$count sem.",
+                                        text = "$count $wkUnit",
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -375,7 +411,12 @@ fun WeeklyStudyDashboardCard(
                         }
                     }
 
-                    // Indicateurs clés de régularité
+                    val thisWeekLbl = txt("Cette semaine", "This week", "Esta semana", appLanguage)
+                    val avgLbl = txt("Moy. / semaine", "Avg / week", "Prom. / semana", appLanguage)
+                    val streakLbl = txt("Série active", "Active streak", "Racha activa", appLanguage)
+                    val bestLbl = txt("Meilleure sem.", "Best week", "Mejor semana", appLanguage)
+                    val avgFormatted = String.format(appLanguage.locale, "%.1f", summary.averagePerWeek)
+
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val twoPerRow = maxWidth < 520.dp
                         if (twoPerRow) {
@@ -385,7 +426,7 @@ fun WeeklyStudyDashboardCard(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     RegularityMetricPill(
-                                        label = "Cette semaine",
+                                        label = thisWeekLbl,
                                         value = "${summary.currentWeekCount}",
                                         accentColor = MaterialTheme.colorScheme.tertiary,
                                         modifier = Modifier
@@ -393,8 +434,8 @@ fun WeeklyStudyDashboardCard(
                                             .testTag("metric_current_week")
                                     )
                                     RegularityMetricPill(
-                                        label = "Moy. / semaine",
-                                        value = String.format(Locale.FRENCH, "%.1f", summary.averagePerWeek),
+                                        label = avgLbl,
+                                        value = avgFormatted,
                                         accentColor = MaterialTheme.colorScheme.secondary,
                                         modifier = Modifier
                                             .weight(1f)
@@ -406,15 +447,15 @@ fun WeeklyStudyDashboardCard(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     RegularityMetricPill(
-                                        label = "Série active",
-                                        value = "${summary.currentWeeklyStreak} sem.",
+                                        label = streakLbl,
+                                        value = "${summary.currentWeeklyStreak} $wkUnit",
                                         accentColor = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("metric_weekly_streak")
                                     )
                                     RegularityMetricPill(
-                                        label = "Meilleure sem.",
+                                        label = bestLbl,
                                         value = "${summary.maxCountInPeriod}",
                                         accentColor = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
@@ -429,7 +470,7 @@ fun WeeklyStudyDashboardCard(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 RegularityMetricPill(
-                                    label = "Cette semaine",
+                                    label = thisWeekLbl,
                                     value = "${summary.currentWeekCount}",
                                     accentColor = MaterialTheme.colorScheme.tertiary,
                                     modifier = Modifier
@@ -437,23 +478,23 @@ fun WeeklyStudyDashboardCard(
                                         .testTag("metric_current_week")
                                 )
                                 RegularityMetricPill(
-                                    label = "Moy. / semaine",
-                                    value = String.format(Locale.FRENCH, "%.1f", summary.averagePerWeek),
+                                    label = avgLbl,
+                                    value = avgFormatted,
                                     accentColor = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("metric_weekly_average")
                                 )
                                 RegularityMetricPill(
-                                    label = "Série active",
-                                    value = "${summary.currentWeeklyStreak} sem.",
+                                    label = streakLbl,
+                                    value = "${summary.currentWeeklyStreak} $wkUnit",
                                     accentColor = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("metric_weekly_streak")
                                 )
                                 RegularityMetricPill(
-                                    label = "Meilleure sem.",
+                                    label = bestLbl,
                                     value = "${summary.maxCountInPeriod}",
                                     accentColor = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier
@@ -464,30 +505,29 @@ fun WeeklyStudyDashboardCard(
                         }
                     }
 
-                    // Légende visuelle (barres + ligne de moyenne)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         ChartLegendDot(
                             color = MaterialTheme.colorScheme.primary,
-                            label = "Semaines passées"
+                            label = txt("Semaines passées", "Past weeks", "Semanas pasadas", appLanguage)
                         )
                         ChartLegendDot(
                             color = MaterialTheme.colorScheme.tertiary,
-                            label = "Semaine en cours"
+                            label = txt("Semaine en cours", "Current week", "Semana actual", appLanguage)
                         )
                         ChartLegendDot(
                             color = MaterialTheme.colorScheme.secondary,
-                            label = "Moyenne hebdomadaire"
+                            label = txt("Moyenne hebdomadaire", "Weekly average", "Promedio semanal", appLanguage)
                         )
                     }
 
-                    // Graphique en colonnes natif Compose Canvas (grille pointillée, axes X/Y, ligne moyenne, barres interactives)
                     WeeklyColumnsBarChartCanvas(
                         buckets = summary.buckets,
                         averagePerWeek = summary.averagePerWeek,
                         selectedIndex = selectedBucketIndex,
+                        currentWeekBarLabel = txt("Act.", "Now", "Act.", appLanguage),
                         onSelectBucket = { idx -> selectedBucketIndex = idx },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -495,7 +535,6 @@ fun WeeklyStudyDashboardCard(
                             .testTag("weekly_study_bar_chart")
                     )
 
-                    // Infobulle interactive de la semaine sélectionnée (tactile + boutons Précédente/Suivante)
                     if (selectedBucket != null) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -534,7 +573,7 @@ fun WeeklyStudyDashboardCard(
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                            contentDescription = "Semaine précédente"
+                                            contentDescription = txt("Semaine précédente", "Previous week", "Semana anterior", appLanguage)
                                         )
                                     }
 
@@ -553,9 +592,19 @@ fun WeeklyStudyDashboardCard(
                                         )
                                         Text(
                                             text = if (selectedBucket.count <= 1) {
-                                                "${selectedBucket.count} matière étudiée"
+                                                txt(
+                                                    "${selectedBucket.count} matière étudiée",
+                                                    "${selectedBucket.count} material studied",
+                                                    "${selectedBucket.count} material estudiado",
+                                                    appLanguage
+                                                )
                                             } else {
-                                                "${selectedBucket.count} matières étudiées"
+                                                txt(
+                                                    "${selectedBucket.count} matières étudiées",
+                                                    "${selectedBucket.count} materials studied",
+                                                    "${selectedBucket.count} materiales estudiados",
+                                                    appLanguage
+                                                )
                                             },
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.ExtraBold,
@@ -581,7 +630,7 @@ fun WeeklyStudyDashboardCard(
                                     ) {
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                            contentDescription = "Semaine suivante"
+                                            contentDescription = txt("Semaine suivante", "Next week", "Semana siguiente", appLanguage)
                                         )
                                     }
                                 }
@@ -600,7 +649,7 @@ fun WeeklyStudyDashboardCard(
                                                 modifier = Modifier.size(14.dp)
                                             )
                                             Text(
-                                                text = label,
+                                                text = StudyContentLocalization.translateMaterials(label, appLanguage),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -609,8 +658,14 @@ fun WeeklyStudyDashboardCard(
                                         }
                                     }
                                     if (selectedBucket.materialLabels.size > 3) {
+                                        val extraCount = selectedBucket.materialLabels.size - 3
                                         Text(
-                                            text = "+ ${selectedBucket.materialLabels.size - 3} autre(s) matière(s)",
+                                            text = txt(
+                                                "+ $extraCount autre(s) matière(s)",
+                                                "+ $extraCount more material(s)",
+                                                "+ $extraCount material(es) más",
+                                                appLanguage
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.primary
@@ -621,7 +676,6 @@ fun WeeklyStudyDashboardCard(
                         }
                     }
 
-                    // État initial encourageant si aucune matière encore cochée
                     if (summary.totalAllTimeStudied == 0) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -643,7 +697,12 @@ fun WeeklyStudyDashboardCard(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Cochez des matières comme « lues » dans Thèmes & Matières pour suivre automatiquement votre régularité chaque semaine.",
+                                    text = txt(
+                                        "Complétez vos séances hebdomadaires de Culte ou d'Étude pour suivre votre régularité chaque semaine.",
+                                        "Complete your weekly Worship or Study sessions to track your weekly study consistency.",
+                                        "Completa tus sesiones semanales de Adoración o Estudio para seguir tu constancia semanal.",
+                                        appLanguage
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -667,7 +726,12 @@ fun WeeklyStudyDashboardCard(
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
-                                    text = "Belle régularité : ${summary.currentWeeklyStreak} semaines consécutives d'étude active !",
+                                    text = txt(
+                                        "Belle régularité : ${summary.currentWeeklyStreak} semaines consécutives d'étude active !",
+                                        "Great consistency: ${summary.currentWeeklyStreak} consecutive weeks of active study!",
+                                        "¡Excelente constancia: ${summary.currentWeeklyStreak} semanas consecutivas de estudio activo!",
+                                        appLanguage
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -686,6 +750,7 @@ private fun WeeklyColumnsBarChartCanvas(
     buckets: List<WeeklyStudyBucket>,
     averagePerWeek: Float,
     selectedIndex: Int,
+    currentWeekBarLabel: String,
     onSelectBucket: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -854,7 +919,7 @@ private fun WeeklyColumnsBarChartCanvas(
                     else -> index % 2 == 0 || index == buckets.lastIndex
                 }
                 if (showXLabel) {
-                    val xLabel = if (bucket.isCurrentWeek) "Act." else bucket.shortLabel
+                    val xLabel = if (bucket.isCurrentWeek) currentWeekBarLabel else bucket.shortLabel
                     val xLayout = textMeasurer.measure(
                         text = xLabel,
                         style = xAxisStyle.copy(

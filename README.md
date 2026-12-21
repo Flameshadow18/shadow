@@ -211,3 +211,29 @@ Dans la section **Sécurité des données** de la Google Play Console :
 - **Écritures différées (Anti-rebond ~500 ms) :** Pour préserver la batterie et optimiser les quotas réseau, chaque modification (saisie de note, case cochée, changement de thème) est mise à jour immédiatement en local puis enregistrée sur Firestore après 500 ms d'inactivité.
 - **Abonnement temps réel :** Le conjoint connecté avec le même code de famille reçoit instantanément les mises à jour dès qu'elles sont enregistrées.
 - **Règle de concurrence :** En cas de modifications simultanées sur le même champ par les deux conjoints au même instant, **la dernière sauvegarde l'emporte** (*Last-Write-Wins*).
+
+---
+
+## 10. Publication sur le Microsoft Store (Windows 10 / 11)
+
+Microsoft ayant arrêté la prise en charge directe des APK Android (Sous-système Windows pour Android), la distribution officielle sur le **Microsoft Store** s'effectue via une **PWA empaquetée en `.msixbundle`** (avec PWABuilder).
+
+Le projet inclut désormais tout le nécessaire :
+- `public/manifest.webmanifest` (manifeste PWA compatible Microsoft Edge & Windows)
+- `public/sw.js` (Service Worker hors-ligne enregistré automatiquement au démarrage)
+- `public/icons/` et `microsoft-store/Assets/` (icônes 44×44, 50×50, 150×150, 192×192, 512×512, maskable, tuile large 310×150 et écran de démarrage 620×300)
+- `microsoft-store/AppxManifest.xml` et `microsoft-store/pwabuilder-config.json` (modèles MSIX prêts pour Partner Center)
+
+### Étapes de publication Microsoft Store :
+1. **Déployer la version Web en HTTPS** (ex. Firebase Hosting, Vercel ou Netlify) :
+   ```bash
+   npm install
+   npm run build
+   ```
+   *(Renseignez les variables `VITE_FIREBASE_*` de votre projet Web Firebase avant le build.)*
+2. **Générer le package `.msixbundle` avec PWABuilder** :
+   - Ouvrez [https://www.pwabuilder.com](https://www.pwabuilder.com), saisissez l'URL HTTPS de votre application déployée, puis cliquez sur **Package for Stores → Windows**.
+   - Dans la fenêtre Windows, renseignez le **Package ID**, le **Publisher ID** et le **Publisher Display Name** fournis par votre compte **Microsoft Partner Center** (`Espace développeur` → `Identité du produit`).
+   - Téléchargez l'archive contenant le fichier `.msixbundle`.
+3. **Soumettre dans Microsoft Partner Center** :
+   - Connectez-vous sur [partner.microsoft.com](https://partner.microsoft.com), créez l'application `Culte et Étude`, importez le `.msixbundle`, joignez l'URL de la politique de confidentialité (`PRIVACY_POLICY.md`) et les captures d'écran Windows (1366×768 minimum), puis envoyez pour certification.

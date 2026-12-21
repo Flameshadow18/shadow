@@ -1,0 +1,91 @@
+{
+  "id": "/?source=pwa",
+  "name": "Culte et Étude",
+  "short_name": "Culte & Étude",
+  "description": "Application d'organisation du culte familial, de l'étude personnelle et du plan de lecture de la Bible en 364 groupes.",
+  "start_url": "/?source=msstore",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "lang": "fr",
+  "dir": "ltr",
+  "theme_color": "#1E3A5F",
+  "background_color": "#1E3A5F",
+  "categories": [
+    "education",
+    "lifestyle",
+    "productivity"
+  ],
+  "prefer_related_applications": false,
+  "edge_side_panel": {
+    "preferred_width": 480
+  },
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
+  "icons": [
+    {
+      "src": "/icons/icon-44x44.png",
+      "sizes": "44x44",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-150x150.png",
+      "sizes": "150x150",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Culte familial",
+      "short_name": "Famille",
+      "description": "Ouvrir le programme de culte familial partagé",
+      "url": "/?profile=family",
+      "icons": [
+        {
+          "src": "/icons/icon-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Étude personnelle",
+      "short_name": "Personnel",
+      "description": "Ouvrir votre espace d'étude personnelle privé",
+      "url": "/?profile=personal",
+      "icons": [
+        {
+          "src": "/icons/icon-192x192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,10 @@
 package com.example.data.local
 
 import android.content.Context
+import com.example.i18n.AppLanguage
+import com.example.i18n.BibleLocalization
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.txt
 import java.util.Calendar
 import kotlin.math.roundToInt
 
@@ -40,6 +44,43 @@ enum class BiblePlanDuration(
         paceHintFr = "1 à 2 chapitres chaque jour · Fin en 728 jours"
     );
 
+    fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        SIX_MONTHS -> txt("6 mois", "6 months", "6 meses", lang)
+        ONE_YEAR -> txt("1 an", "1 year", "1 año", lang)
+        EIGHTEEN_MONTHS -> txt("18 mois", "18 months", "18 meses", lang)
+        TWO_YEARS -> txt("2 ans", "2 years", "2 años", lang)
+    }
+
+    fun localizedShortLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String =
+        localizedLabel(lang)
+
+    fun localizedPaceHint(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        SIX_MONTHS -> txt(
+            paceHintFr,
+            "2 portions every day (~6-7 chapters/day) · Ends in 182 days",
+            "2 porciones cada día (~6-7 capítulos/día) · Termina en 182 días",
+            lang
+        )
+        ONE_YEAR -> txt(
+            paceHintFr,
+            "1 portion every day (~3-4 chapters/day) · Ends in 364 days",
+            "1 porción cada día (~3-4 capítulos/día) · Termina en 364 días",
+            lang
+        )
+        EIGHTEEN_MONTHS -> txt(
+            paceHintFr,
+            "~2 chapters every day · Ends in 546 days",
+            "~2 capítulos cada día · Termina en 546 días",
+            lang
+        )
+        TWO_YEARS -> txt(
+            paceHintFr,
+            "1 to 2 chapters every day · Ends in 728 days",
+            "1 a 2 capítulos cada día · Termina en 728 días",
+            lang
+        )
+    }
+
     companion object {
         fun fromCode(code: String?): BiblePlanDuration =
             entries.firstOrNull { it.code == code } ?: ONE_YEAR
@@ -72,6 +113,40 @@ enum class BiblePlanOrder(
         descriptionFr = "Alterne régulièrement Histoire, Sagesse/Prophètes et Évangiles/Lettres"
     );
 
+    fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        CANONICAL -> txt(labelFr, "Bible order", "Orden bíblico", lang)
+        CHRONOLOGICAL -> txt(labelFr, "Chronological", "Cronológico", lang)
+        THEMATIC -> txt(labelFr, "Thematic", "Temático", lang)
+        BALANCED_MIX -> txt(labelFr, "Balanced (OT/NT)", "Equilibrado (AT/NT)", lang)
+    }
+
+    fun localizedDescription(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        CANONICAL -> txt(
+            descriptionFr,
+            "From Genesis to Revelation in the standard order of the 66 books",
+            "De Génesis a Apocalipsis en el orden clásico de los 66 libros",
+            lang
+        )
+        CHRONOLOGICAL -> txt(
+            descriptionFr,
+            "Follows historical order (Job with patriarchs, Prophets and Kings placed together)",
+            "Sigue el orden histórico (Job con los patriarcas, Profetas y Reyes juntos)",
+            lang
+        )
+        THEMATIC -> txt(
+            descriptionFr,
+            "Groups books by major themes: Origins, Life of Jesus, Wisdom, History, Christian Living, Prophecies",
+            "Agrupa los libros por temas: Orígenes, Vida de Jesús, Sabiduría, Historia, Vida cristiana, Profecías",
+            lang
+        )
+        BALANCED_MIX -> txt(
+            descriptionFr,
+            "Regularly alternates History, Wisdom/Prophets, and Gospels/Letters",
+            "Alterna regularmente Historia, Sabiduría/Profetas y Evangelios/Cartas",
+            lang
+        )
+    }
+
     companion object {
         fun fromCode(code: String?): BiblePlanOrder =
             entries.firstOrNull { it.code == code } ?: CANONICAL
@@ -90,7 +165,6 @@ data class BiblePlanConfig(
                 set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
-                add(Calendar.DAY_OF_YEAR, -5)
             }
             return cal.timeInMillis
         }
@@ -165,7 +239,19 @@ data class ScheduledBibleReading(
     val portionKey: String = "${entity.id}_1_1",
     val partIndex: Int = 1,
     val totalPartsForEntity: Int = 1
-)
+) {
+    fun localizedDisplayBook(lang: AppLanguage = LanguagePreferences.currentLanguage): String =
+        BibleLocalization.translateBook(displayBook, lang)
+
+    fun localizedDisplayChapters(lang: AppLanguage = LanguagePreferences.currentLanguage): String =
+        BibleLocalization.translateChapters(displayChapters, lang)
+
+    fun localizedThemeGroupLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String =
+        BibleLocalization.translateThemeGroupLabel(themeGroupLabel, lang)
+
+    fun localizedSectionName(lang: AppLanguage = LanguagePreferences.currentLanguage): String =
+        BibleLocalization.translateSection(entity.sectionName, lang)
+}
 
 object BiblePlanEngine {
 

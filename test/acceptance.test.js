@@ -171,3 +171,42 @@ test('Critère 8 : L\'application fonctionne hors connexion et maintient l\'éta
   assert.equal(state.b.r.length, 364, "Le bitstring de lecture biblique doit comporter 364 caractères");
 });
 
+// Critère 9 : Préparation Microsoft Store (PWA Manifest, Service Worker, Icônes, AppxManifest)
+test('Critère 9 : L\'application est prête pour le packaging Microsoft Store / PWABuilder', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  const manifestRaw = fs.readFileSync(path.resolve('public/manifest.webmanifest'), 'utf8');
+  const manifest = JSON.parse(manifestRaw);
+
+  assert.equal(manifest.name, 'Culte et Étude');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
+  assert.ok(manifest.icons.some(i => i.sizes === '192x192'));
+  assert.ok(manifest.icons.some(i => i.sizes === '512x512' && i.purpose === 'any'));
+  assert.ok(manifest.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable'));
+
+  const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
+  assert.ok(indexHtml.includes('href="/manifest.webmanifest"'), 'index.html doit référencer manifest.webmanifest');
+
+  const swContent = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
+  assert.ok(swContent.includes("addEventListener('fetch'"), 'Le Service Worker doit gérer les requêtes hors ligne');
+
+  const requiredAssets = [
+    'public/favicon.png',
+    'public/icons/icon-192x192.png',
+    'public/icons/icon-512x512.png',
+    'public/icons/icon-maskable-512x512.png',
+    'microsoft-store/AppxManifest.xml',
+    'microsoft-store/pwabuilder-config.json',
+    'microsoft-store/Assets/Square44x44Logo.png',
+    'microsoft-store/Assets/Square150x150Logo.png',
+    'microsoft-store/Assets/StoreLogo.png',
+    'microsoft-store/Assets/Wide310x150Logo.png',
+    'microsoft-store/Assets/SplashScreen.png'
+  ];
+  for (const relPath of requiredAssets) {
+    assert.ok(fs.existsSync(path.resolve(relPath)), `Fichier Microsoft Store manquant : ${relPath}`);
+  }
+});
+

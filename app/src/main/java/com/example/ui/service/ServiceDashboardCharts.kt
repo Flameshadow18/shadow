@@ -76,6 +76,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
 import com.example.data.remote.ServiceActivityType
+import com.example.i18n.L
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.txt
 import com.example.ui.theme.ChartPlum
 import com.example.ui.theme.ChartTeal
 
@@ -89,6 +92,7 @@ fun ServiceMonthlyDashboardCard(
     onShareReportClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = LocalAppLanguage.current
     val dashboard = uiState.dashboard
     val profile = uiState.serviceProfile
     val hasMonthlyGoal = dashboard.monthlyGoalMinutes > 0
@@ -167,14 +171,18 @@ fun ServiceMonthlyDashboardCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Tableau de bord · ${uiState.monthLabelFr}",
+                            text = L(
+                                "Tableau de bord · ${uiState.monthLabelFr}",
+                                "Dashboard · ${uiState.monthLabelFr}",
+                                "Panel · ${uiState.monthLabelFr}"
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = profile.labelFr,
+                            text = profile.localizedLabel(appLanguage),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -206,11 +214,30 @@ fun ServiceMonthlyDashboardCard(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
+                                val remainingFormatted = ServiceReportViewModel.formatMinutes(
+                                    animatedRemainingStatusMinutes,
+                                    appLanguage
+                                )
                                 AnimatedContent(
                                     targetState = when {
-                                        goalReached -> "Objectif atteint"
-                                        hasMonthlyGoal -> "Reste ${ServiceReportViewModel.formatMinutesFr(animatedRemainingStatusMinutes)}"
-                                        else -> "Suivi libre"
+                                        goalReached -> txt(
+                                            "Objectif atteint",
+                                            "Goal reached",
+                                            "Meta alcanzada",
+                                            appLanguage
+                                        )
+                                        hasMonthlyGoal -> txt(
+                                            "Reste $remainingFormatted",
+                                            "$remainingFormatted left",
+                                            "Faltan $remainingFormatted",
+                                            appLanguage
+                                        )
+                                        else -> txt(
+                                            "Suivi libre",
+                                            "Open tracking",
+                                            "Seguimiento libre",
+                                            appLanguage
+                                        )
                                     },
                                     transitionSpec = {
                                         (fadeIn(tween(220))).togetherWith(fadeOut(tween(150)))
@@ -325,14 +352,14 @@ fun ServiceMonthlyDashboardCard(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = activity.labelFr,
+                                    text = activity.localizedLabel(appLanguage),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = ServiceReportViewModel.formatMinutesFr(mins),
+                                    text = ServiceReportViewModel.formatMinutes(mins, appLanguage),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (mins > 0) dotColor else MaterialTheme.colorScheme.onSurfaceVariant
@@ -377,16 +404,34 @@ fun ServiceMonthlyDashboardCard(
                                         text = when {
                                             goalReached -> {
                                                 if (dashboard.monthlySurplusMinutes > 0) {
-                                                    "Objectif mensuel dépassé (+${ServiceReportViewModel.formatMinutesFr(dashboard.monthlySurplusMinutes)})"
+                                                    val surplus = ServiceReportViewModel.formatMinutes(dashboard.monthlySurplusMinutes, appLanguage)
+                                                    L(
+                                                        "Objectif mensuel dépassé (+$surplus)",
+                                                        "Monthly goal exceeded (+$surplus)",
+                                                        "Meta mensual superada (+$surplus)"
+                                                    )
                                                 } else {
-                                                    "Objectif mensuel de ${profile.monthlyGoalHours}h atteint !"
+                                                    L(
+                                                        "Objectif mensuel de ${profile.monthlyGoalHours}h atteint !",
+                                                        "Monthly goal of ${profile.monthlyGoalHours}h reached!",
+                                                        "¡Meta mensual de ${profile.monthlyGoalHours}h alcanzada!"
+                                                    )
                                                 }
                                             }
                                             hasMonthlyGoal -> {
-                                                "Temps restant : ${ServiceReportViewModel.formatMinutesFr(dashboard.monthlyRemainingMinutes)} sur ${profile.monthlyGoalHours}h"
+                                                val rem = ServiceReportViewModel.formatMinutes(dashboard.monthlyRemainingMinutes, appLanguage)
+                                                L(
+                                                    "Temps restant : $rem sur ${profile.monthlyGoalHours}h",
+                                                    "Remaining: $rem out of ${profile.monthlyGoalHours}h",
+                                                    "Tiempo restante: $rem de ${profile.monthlyGoalHours}h"
+                                                )
                                             }
                                             else -> {
-                                                "Aucun objectif mensuel fixe pour le profil Proclamateur"
+                                                L(
+                                                    "Aucun objectif mensuel fixe pour le profil Proclamateur",
+                                                    "No fixed monthly hour goal for Publisher profile",
+                                                    "Sin meta mensual fija para el perfil de Publicador"
+                                                )
                                             }
                                         },
                                         style = MaterialTheme.typography.bodySmall,
@@ -395,14 +440,35 @@ fun ServiceMonthlyDashboardCard(
                                     )
 
                                     val pacingSubtitle = when {
-                                        hasMonthlyGoal && dashboard.monthlyRemainingMinutes > 0 && dashboard.isPastMonth ->
-                                            "Mois terminé · il manquait ${ServiceReportViewModel.formatMinutesFr(dashboard.monthlyRemainingMinutes)}"
-                                        hasMonthlyGoal && dashboard.monthlyRemainingMinutes > 0 && dashboard.recommendedDailyMinutes > 0 ->
-                                            "Rythme conseillé : ~${ServiceReportViewModel.formatMinutesFr(dashboard.recommendedDailyMinutes)} / jour (${dashboard.remainingDaysInPeriod} j restants)"
-                                        hasMonthlyGoal && goalReached ->
-                                            "Total validé : ${ServiceReportViewModel.formatMinutesFr(dashboard.monthlyDoneMinutes)}"
-                                        else ->
-                                            "Changez de profil si vous êtes pionnier auxiliaire, permanent ou spécial."
+                                        hasMonthlyGoal && dashboard.monthlyRemainingMinutes > 0 && dashboard.isPastMonth -> {
+                                            val rem = ServiceReportViewModel.formatMinutes(dashboard.monthlyRemainingMinutes, appLanguage)
+                                            L(
+                                                "Mois terminé · il manquait $rem",
+                                                "Month ended · $rem short of goal",
+                                                "Mes terminado · faltaron $rem"
+                                            )
+                                        }
+                                        hasMonthlyGoal && dashboard.monthlyRemainingMinutes > 0 && dashboard.recommendedDailyMinutes > 0 -> {
+                                            val daily = ServiceReportViewModel.formatMinutes(dashboard.recommendedDailyMinutes, appLanguage)
+                                            L(
+                                                "Rythme conseillé : ~$daily / jour (${dashboard.remainingDaysInPeriod} j restants)",
+                                                "Suggested pace: ~$daily / day (${dashboard.remainingDaysInPeriod} d left)",
+                                                "Ritmo sugerido: ~$daily / día (${dashboard.remainingDaysInPeriod} d restantes)"
+                                            )
+                                        }
+                                        hasMonthlyGoal && goalReached -> {
+                                            val done = ServiceReportViewModel.formatMinutes(dashboard.monthlyDoneMinutes, appLanguage)
+                                            L(
+                                                "Total validé : $done",
+                                                "Validated total: $done",
+                                                "Total validado: $done"
+                                            )
+                                        }
+                                        else -> L(
+                                            "Changez de profil si vous êtes pionnier auxiliaire, permanent ou spécial.",
+                                            "Switch profile if you serve as an auxiliary, regular, or special pioneer.",
+                                            "Cambia de perfil si eres precursor auxiliar, regular o especial."
+                                        )
                                     }
                                     Text(
                                         text = pacingSubtitle,
@@ -427,7 +493,11 @@ fun ServiceMonthlyDashboardCard(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Ajouter des heures", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    L("Ajouter des heures", "Add Hours", "Añadir horas"),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             OutlinedButton(
                                 onClick = onOpenProfilePicker,
@@ -437,7 +507,11 @@ fun ServiceMonthlyDashboardCard(
                             ) {
                                 Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Objectif", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    L("Objectif", "Goal", "Meta"),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
@@ -462,7 +536,11 @@ fun ServiceMonthlyDashboardCard(
                     )
                 } else {
                     Text(
-                        text = "Note : seuls les pionniers permanents (600h), pionniers spéciaux (1 080h / 1 200h) et missionnaires (1 080h / 1 200h) ont un objectif annuel.",
+                        text = L(
+                            "Note : seuls les pionniers permanents (600h), pionniers spéciaux (1 080h / 1 200h) et missionnaires (1 080h / 1 200h) ont un objectif annuel.",
+                            "Note: only regular pioneers (600h), special pioneers (1,080h / 1,200h), and missionaries (1,080h / 1,200h) have an annual hour goal.",
+                            "Nota: solo los precursores regulares (600h), especiales (1080h / 1200h) y misioneros (1080h / 1200h) tienen una meta anual."
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -482,6 +560,7 @@ private fun MonthlyObjectiveRingColumn(
     onOpenProfilePicker: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = LocalAppLanguage.current
     val hasGoal = monthlyGoalHours > 0
     val goalReached = hasGoal && dashboard.monthlyRemainingMinutes == 0
     val targetFraction = if (hasGoal) {
@@ -629,11 +708,12 @@ private fun MonthlyObjectiveRingColumn(
                         fontWeight = FontWeight.ExtraBold,
                         color = activeAccentColor
                     )
+                    val ringRem = ServiceReportViewModel.formatMinutes(animatedRemainingMinutes, appLanguage)
                     Text(
                         text = if (goalReached) {
-                            "Atteint !"
+                            L("Atteint !", "Reached!", "¡Logrado!")
                         } else {
-                            "Reste ${ServiceReportViewModel.formatMinutesFr(animatedRemainingMinutes)}"
+                            L("Reste $ringRem", "$ringRem left", "Faltan $ringRem")
                         },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -644,14 +724,14 @@ private fun MonthlyObjectiveRingColumn(
                     )
                 } else {
                     Text(
-                        text = ServiceReportViewModel.formatMinutesFr(animatedDoneMinutes),
+                        text = ServiceReportViewModel.formatMinutes(animatedDoneMinutes, appLanguage),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "ce mois",
+                        text = L("ce mois", "this month", "este mes"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -661,16 +741,16 @@ private fun MonthlyObjectiveRingColumn(
 
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Objectif du mois",
+            text = L("Objectif du mois", "Monthly Goal", "Meta del mes"),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
         Text(
             text = if (hasGoal) {
-                "${ServiceReportViewModel.formatMinutesFr(animatedDoneMinutes)} / ${monthlyGoalHours}h"
+                "${ServiceReportViewModel.formatMinutes(animatedDoneMinutes, appLanguage)} / ${monthlyGoalHours}h"
             } else {
-                "Définir un objectif"
+                L("Définir un objectif", "Set a goal", "Definir una meta")
             },
             style = MaterialTheme.typography.labelSmall,
             color = if (hasGoal) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
@@ -697,6 +777,7 @@ private fun ActivityBreakdownRingColumn(
     ringScale: Float,
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = LocalAppLanguage.current
     val totalMinutes = breakdownByActivity.values.sum()
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
@@ -801,7 +882,11 @@ private fun ActivityBreakdownRingColumn(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = if (totalMinutes > 0) "Prédication" else "Aucune heure",
+                    text = if (totalMinutes > 0) {
+                        L("Prédication", "Ministry", "Predicación")
+                    } else {
+                        L("Aucune heure", "No hours", "Sin horas")
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -814,16 +899,17 @@ private fun ActivityBreakdownRingColumn(
 
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Répartition",
+            text = L("Répartition", "Breakdown", "Desglose"),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
         Text(
             text = if (totalMinutes > 0 || animatedTotalMinutes > 0) {
-                "Total : ${ServiceReportViewModel.formatMinutesFr(animatedTotalMinutes)}"
+                val totalFormatted = ServiceReportViewModel.formatMinutes(animatedTotalMinutes, appLanguage)
+                L("Total : $totalFormatted", "Total: $totalFormatted", "Total: $totalFormatted")
             } else {
-                "En attente d'heures"
+                L("En attente d'heures", "Awaiting hours", "En espera de horas")
             },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -839,6 +925,7 @@ private fun AnnualGoalCircularSummaryRow(
     annualGoalHours: Int,
     dashboard: ServiceDashboardSummary
 ) {
+    val appLanguage = LocalAppLanguage.current
     val animatedAnnual by animateFloatAsState(
         targetValue = dashboard.annualFraction,
         animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
@@ -919,20 +1006,34 @@ private fun AnnualGoalCircularSummaryRow(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Objectif annuel ($selectedYear)",
+                text = L(
+                    "Objectif annuel ($selectedYear)",
+                    "Annual Goal ($selectedYear)",
+                    "Meta anual ($selectedYear)"
+                ),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
+            val annualDoneFormatted = ServiceReportViewModel.formatMinutes(animatedAnnualDoneMinutes, appLanguage)
+            val annualRemFormatted = ServiceReportViewModel.formatMinutes(animatedAnnualRemainingMinutes, appLanguage)
             Text(
-                text = "${ServiceReportViewModel.formatMinutesFr(animatedAnnualDoneMinutes)} / ${annualGoalHours}h (${monthlyGoalHours}h/mois × 12)",
+                text = L(
+                    "$annualDoneFormatted / ${annualGoalHours}h (${monthlyGoalHours}h/mois × 12)",
+                    "$annualDoneFormatted / ${annualGoalHours}h (${monthlyGoalHours}h/mo × 12)",
+                    "$annualDoneFormatted / ${annualGoalHours}h (${monthlyGoalHours}h/mes × 12)"
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = if (annualReached) {
-                    "Objectif annuel atteint !"
+                    L("Objectif annuel atteint !", "Annual goal reached!", "¡Meta anual alcanzada!")
                 } else {
-                    "Reste ${ServiceReportViewModel.formatMinutesFr(animatedAnnualRemainingMinutes)} sur l'année"
+                    L(
+                        "Reste $annualRemFormatted sur l'année",
+                        "$annualRemFormatted remaining for the year",
+                        "Faltan $annualRemFormatted en el año"
+                    )
                 },
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
@@ -949,6 +1050,7 @@ private fun MonthlyReportStructureCard(
     onUpdateBibleStudiesCount: (Int) -> Unit,
     onShareReportClick: () -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val animatedPredicationMinutes by animateIntAsState(
         targetValue = dashboard.predicationMinutes,
         animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing),
@@ -978,7 +1080,11 @@ private fun MonthlyReportStructureCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Rapport mensuel à envoyer",
+                    text = L(
+                        "Rapport mensuel à envoyer",
+                        "Monthly Report to Send",
+                        "Informe mensual para enviar"
+                    ),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -991,7 +1097,7 @@ private fun MonthlyReportStructureCard(
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Envoyer", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(L("Envoyer", "Send", "Enviar"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1007,12 +1113,12 @@ private fun MonthlyReportStructureCard(
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = "Heures (Prédication)",
+                            text = L("Heures (Prédication)", "Hours (Ministry)", "Horas (Predicación)"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = ServiceReportViewModel.formatReportHoursFr(animatedPredicationMinutes),
+                            text = ServiceReportViewModel.formatReportHours(animatedPredicationMinutes, appLanguage),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.primary
@@ -1027,12 +1133,12 @@ private fun MonthlyReportStructureCard(
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = "Crédit d'heures",
+                            text = L("Crédit d'heures", "Hour Credit", "Crédito de horas"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = ServiceReportViewModel.formatReportHoursFr(animatedValidatedCreditMinutes),
+                            text = ServiceReportViewModel.formatReportHours(animatedValidatedCreditMinutes, appLanguage),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (dashboard.isCreditCapped) {
@@ -1060,11 +1166,26 @@ private fun MonthlyReportStructureCard(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    val predStr = ServiceReportViewModel.formatReportHours(dashboard.predicationMinutes, appLanguage)
+                    val credStr = ServiceReportViewModel.formatReportHours(dashboard.validatedCreditMinutes, appLanguage)
+                    val rawCredStr = ServiceReportViewModel.formatReportHours(dashboard.rawCreditMinutes, appLanguage)
+                    val sumStr = ServiceReportViewModel.formatReportHours(
+                        dashboard.predicationMinutes + dashboard.validatedCreditMinutes,
+                        appLanguage
+                    )
                     Text(
                         text = if (dashboard.isCreditCapped) {
-                            "Plafond 55h appliqué : ${ServiceReportViewModel.formatReportHoursFr(dashboard.predicationMinutes)} de prédication + ${ServiceReportViewModel.formatReportHoursFr(dashboard.validatedCreditMinutes)} de crédit = 55h max (saisi brut : ${ServiceReportViewModel.formatReportHoursFr(dashboard.rawCreditMinutes)})."
+                            L(
+                                "Plafond 55h appliqué : $predStr de prédication + $credStr de crédit = 55h max (saisi brut : $rawCredStr).",
+                                "55h cap applied: $predStr ministry + $credStr credit = 55h max (raw entered: $rawCredStr).",
+                                "Tope de 55h aplicado: $predStr predicación + $credStr crédito = 55h máx. (bruto: $rawCredStr)."
+                            )
                         } else {
-                            "Règle max 55h : Prédication (${ServiceReportViewModel.formatReportHoursFr(dashboard.predicationMinutes)}) + Crédit (${ServiceReportViewModel.formatReportHoursFr(dashboard.validatedCreditMinutes)}) = ${ServiceReportViewModel.formatReportHoursFr(dashboard.predicationMinutes + dashboard.validatedCreditMinutes)}."
+                            L(
+                                "Règle max 55h : Prédication ($predStr) + Crédit ($credStr) = $sumStr.",
+                                "55h max rule: Ministry ($predStr) + Credit ($credStr) = $sumStr.",
+                                "Regla máx. 55h: Predicación ($predStr) + Crédito ($credStr) = $sumStr."
+                            )
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1099,12 +1220,12 @@ private fun MonthlyReportStructureCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Cours bibliques donnés",
+                                text = L("Cours bibliques donnés", "Bible Studies Conducted", "Cursos bíblicos dirigidos"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Total pendant le mois",
+                                text = L("Total pendant le mois", "Total during the month", "Total durante el mes"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1117,7 +1238,14 @@ private fun MonthlyReportStructureCard(
                             enabled = bibleStudiesCount > 0,
                             modifier = Modifier.testTag("bible_studies_decrease")
                         ) {
-                            Icon(Icons.Default.Remove, contentDescription = "Diminuer les cours bibliques")
+                            Icon(
+                                Icons.Default.Remove,
+                                contentDescription = L(
+                                    "Diminuer les cours bibliques",
+                                    "Decrease Bible studies",
+                                    "Disminuir cursos bíblicos"
+                                )
+                            )
                         }
                         Text(
                             text = bibleStudiesCount.toString(),
@@ -1132,7 +1260,14 @@ private fun MonthlyReportStructureCard(
                             onClick = { onUpdateBibleStudiesCount((bibleStudiesCount + 1).coerceAtMost(200)) },
                             modifier = Modifier.testTag("bible_studies_increase")
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = "Augmenter les cours bibliques")
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = L(
+                                    "Augmenter les cours bibliques",
+                                    "Increase Bible studies",
+                                    "Aumentar cursos bíblicos"
+                                )
+                            )
                         }
                     }
                 }

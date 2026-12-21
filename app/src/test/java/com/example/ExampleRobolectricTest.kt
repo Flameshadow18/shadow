@@ -9,6 +9,7 @@ import com.example.data.local.BibleReadingSeedData
 import com.example.data.local.StudyProgramSeedData
 import com.example.data.local.StudySessionDao
 import com.example.data.remote.JwOrgContentService
+import com.example.data.remote.findActivity
 import com.example.data.repository.BibleReadingRepository
 import com.example.data.repository.StudyProgramRepository
 import com.example.ui.bible.BibleReadingViewModel
@@ -121,9 +122,19 @@ class ExampleRobolectricTest {
 
   @Test
   fun testAppNameString() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    val appName = context.getString(R.string.app_name)
-    assertEquals("Culte et Étude", appName)
+    val baseContext = ApplicationProvider.getApplicationContext<Context>()
+    val frConfig = android.content.res.Configuration(baseContext.resources.configuration).apply {
+      setLocale(java.util.Locale.FRENCH)
+    }
+    val enConfig = android.content.res.Configuration(baseContext.resources.configuration).apply {
+      setLocale(java.util.Locale.ENGLISH)
+    }
+    val esConfig = android.content.res.Configuration(baseContext.resources.configuration).apply {
+      setLocale(java.util.Locale.forLanguageTag("es"))
+    }
+    assertEquals("Culte et Étude", baseContext.createConfigurationContext(frConfig).getString(R.string.app_name))
+    assertEquals("Worship & Study", baseContext.createConfigurationContext(enConfig).getString(R.string.app_name))
+    assertEquals("Adoración y Estudio", baseContext.createConfigurationContext(esConfig).getString(R.string.app_name))
   }
 
   @Test
@@ -211,24 +222,40 @@ class ExampleRobolectricTest {
 
   @Test
   fun testStudyProgramOfflineCachingAndCopyToPersonal() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.example.data.local.UserSituationPreferences.ensureLaunchAnchorInitialized(context)
+    val expectedMondayIso = com.example.data.local.UserSituationPreferences.currentWeekMondayIso()
+
     val studyRepo = StudyProgramRepository(studyDao)
-    studyRepo.ensureHorizonSeeded()
+    studyRepo.ensureHorizonSeeded(context)
 
     val familySessions = studyDao.getSessionsByProfile(StudyProgramSeedData.PROFILE_FAMILY).first()
     val personalSessions = studyDao.getSessionsByProfile(StudyProgramSeedData.PROFILE_PERSONAL).first()
 
-    assertTrue(familySessions.size >= 56) // au moins 14 mois x 4 semaines
-    assertTrue(personalSessions.size >= 56)
+    assertTrue(familySessions.size >= 52) // au moins 12+ mois x 4 semaines à partir de la semaine de lancement
+    assertTrue(personalSessions.size >= 52)
 
-    val novFirst = familySessions.first { it.monthIndex == 0 && it.week == 1 }
-    assertEquals("Jéhovah, notre Père et notre ami", novFirst.theme)
+    val firstLaunchSession = familySessions.minBy { it.mondayDateIso }
+    assertEquals(expectedMondayIso, firstLaunchSession.mondayDateIso)
+    assertEquals("Aucun thème pré-ajouté au lancement", "", firstLaunchSession.theme)
+    assertEquals("", firstLaunchSession.objective)
 
-    studyRepo.updateChosenArticle(novFirst.id, "Tour de Garde — Proche de Jéhovah")
-    studyRepo.updateNotes(novFirst.id, "Nous avons médité Psaume 25:14 ensemble.")
-    studyRepo.toggleCompleted(novFirst)
+    val updatedCustom = studyRepo.applyThemeIdeaToSession(
+      sessionId = firstLaunchSession.id,
+      idea = com.example.data.local.StudyThemeIdea(
+        title = "Jéhovah, notre Père et notre ami",
+        references = "Psaume 25:14",
+        category = "Connaître Jéhovah",
+        materials = "Tour de Garde — Proche de Jéhovah"
+      )
+    )!!
+    studyRepo.updateChosenArticle(updatedCustom.id, "Tour de Garde — Proche de Jéhovah")
+    studyRepo.updateNotes(updatedCustom.id, "Nous avons médité Psaume 25:14 ensemble.")
+    studyRepo.toggleCompleted(updatedCustom)
 
-    val updated = studyDao.getSessionById(novFirst.id)!!
+    val updated = studyDao.getSessionById(firstLaunchSession.id)!!
     assertTrue(updated.isCompleted)
+    assertEquals("Jéhovah, notre Père et notre ami", updated.theme)
     assertEquals("Tour de Garde — Proche de Jéhovah", updated.chosenArticle)
     assertEquals("Nous avons médité Psaume 25:14 ensemble.", updated.notes)
 
@@ -239,7 +266,9 @@ class ExampleRobolectricTest {
       monthIndex = updated.monthIndex
     )
     assertTrue(copied)
-    val copiedPersonal = studyDao.getSessionById("${StudyProgramSeedData.PROFILE_PERSONAL}_0_1")!!
+    val copiedPersonal = studyDao.getSessionById(
+      "${StudyProgramSeedData.PROFILE_PERSONAL}_${updated.monthIndex}_${updated.week}"
+    )!!
     assertEquals(updated.theme, copiedPersonal.theme)
     assertTrue(copiedPersonal.isCustomTheme)
   }
@@ -381,10 +410,18 @@ class ExampleRobolectricTest {
       dao.insertAll(BibleReadingSeedData.initialReadings.take(10))
       dao.setCompleted(1, true, System.currentTimeMillis())
 
+      val pastStartCal = java.util.Calendar.getInstance().apply {
+        add(java.util.Calendar.DAY_OF_YEAR, -3)
+        set(java.util.Calendar.HOUR_OF_DAY, 0)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }
       val vm = createTestVm {
         BibleReadingViewModel(
           repository = BibleReadingRepository(dao),
-          studyRepository = StudyProgramRepository(studyDao)
+          studyRepository = StudyProgramRepository(studyDao),
+          startDateMillis = pastStartCal.timeInMillis
         )
       }
       // Vérifier que les statuts sont bien calculés sur les jours passés/présents/futurs
@@ -451,27 +488,37 @@ class ExampleRobolectricTest {
 
   @Test
   fun testFamilyCompositionAdaptation() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
     val studyRepo = StudyProgramRepository(studyDao)
-    studyRepo.ensureHorizonSeeded()
+    studyRepo.ensureHorizonSeeded(context)
 
-    // Couple seul : mois pair (mois 0 S3) axé sur le couple, mais mois impair (mois 1 S3) varié !
-    studyRepo.adaptFamilySessionsForComposition("couple", emptyList())
-    val coupleM0W3 = studyDao.getSessionById("${StudyProgramSeedData.PROFILE_FAMILY}_0_3")!!
-    val coupleM1W3 = studyDao.getSessionById("${StudyProgramSeedData.PROFILE_FAMILY}_1_3")!!
-    assertTrue(coupleM0W3.objective.contains("couple", ignoreCase = true))
-    assertFalse(coupleM1W3.objective.contains("couple", ignoreCase = true))
+    // Aucun thème pré-ajouté n'est injecté lors d'un changement de composition familiale
+    val updatedCouple = studyRepo.adaptFamilySessionsForComposition("couple", emptyList())
+    assertTrue(updatedCouple.isEmpty())
+    val updatedKids = studyRepo.adaptFamilySessionsForComposition("couple_with_children", listOf(4, 9))
+    assertTrue(updatedKids.isEmpty())
 
-    // Célibataire : semaine 3 adaptée sans verrou couple et diversifiée sur mois impair
-    studyRepo.adaptFamilySessionsForComposition("single", emptyList())
-    val singleW3 = studyDao.getSessionById("${StudyProgramSeedData.PROFILE_FAMILY}_0_3")!!
-    assertFalse(singleW3.objective.contains("couple", ignoreCase = true))
+    val firstSlot = studyDao.getSessionsByProfileOnce(StudyProgramSeedData.PROFILE_FAMILY).first()
+    assertEquals("", firstSlot.theme)
 
-    // Couple avec enfant (4 ans) : mois 0 S3 adaptée aux tout-petits (< 6 ans), mois 1 S3 varié
-    studyRepo.adaptFamilySessionsForComposition("couple_with_children", listOf(4))
-    val kidsM0W3 = studyDao.getSessionById("${StudyProgramSeedData.PROFILE_FAMILY}_0_3")!!
-    val kidsM1W3 = studyDao.getSessionById("${StudyProgramSeedData.PROFILE_FAMILY}_1_3")!!
-    assertTrue(kidsM0W3.objective.contains("Tout-petits", ignoreCase = true))
-    assertFalse(kidsM1W3.objective.contains("Tout-petits", ignoreCase = true))
+    // Configuration des 4 situations sauvegardée localement pour la génération IA
+    com.example.data.local.UserSituationPreferences.saveFamilyPreferences(
+      context = context,
+      worshipDayOfWeek = java.util.Calendar.FRIDAY,
+      durationMinutes = 75,
+      focusTopics = "Patience avec nos enfants et culte joyeux"
+    )
+    com.example.data.local.UserSituationPreferences.savePersonalPreferences(
+      context = context,
+      durationMinutes = 90,
+      focusTopics = "Prophéties de Daniel et lecture méditée"
+    )
+    val loaded = com.example.data.local.UserSituationPreferences.loadConfig(context)
+    assertEquals(java.util.Calendar.FRIDAY, loaded.familyWorshipDayOfWeek)
+    assertEquals(75, loaded.familySessionDurationMinutes)
+    assertEquals("Patience avec nos enfants et culte joyeux", loaded.familyFocusTopics)
+    assertEquals(90, loaded.personalSessionDurationMinutes)
+    assertEquals("Prophéties de Daniel et lecture méditée", loaded.personalFocusTopics)
   }
 
   @Test
@@ -486,36 +533,12 @@ class ExampleRobolectricTest {
       brackets
     )
 
-    val suggestions = com.example.data.remote.FamilyProgramTailor.getTailoredSuggestions(
+    // Aucun thème pré-ajouté en dur dans l'application
+    val staticSuggestions = com.example.data.remote.FamilyProgramTailor.getTailoredSuggestions(
       familyTypeCode = "couple_with_children",
       childrenAges = listOf(3, 9, 15)
     )
-    assertTrue(suggestions.size >= 15)
-    assertTrue(suggestions.any { it.category == "Tout-petits (< 6 ans)" })
-    assertTrue(suggestions.any { it.category == "Enfants (6-11 ans)" })
-    assertTrue(suggestions.any { it.category == "Ados (12+ ans)" })
-    assertTrue(suggestions.any { it.category == "Personnages bibliques" })
-    assertTrue(suggestions.any { it.category == "Connaître Jéhovah" })
-
-    // Couple seul : doit aussi recevoir des thèmes variés (pas uniquement des thèmes de couple)
-    val coupleSuggestions = com.example.data.remote.FamilyProgramTailor.getTailoredSuggestions(
-      familyTypeCode = "couple",
-      childrenAges = emptyList()
-    )
-    val coupleCategories = coupleSuggestions.map { it.category }.toSet()
-    assertTrue(coupleCategories.contains("Couple seul"))
-    assertTrue(coupleCategories.contains("Connaître Jéhovah"))
-    assertTrue(coupleCategories.contains("Personnages bibliques"))
-    assertTrue(coupleCategories.contains("Création"))
-    assertTrue(coupleCategories.contains("Espérance"))
-    assertTrue(coupleCategories.size >= 6)
-
-    // Célibataire : doit aussi recevoir un éventail varié de thèmes
-    val singleSuggestions = com.example.data.remote.FamilyProgramTailor.getTailoredSuggestions(
-      familyTypeCode = "single",
-      childrenAges = emptyList()
-    )
-    assertTrue(singleSuggestions.map { it.category }.toSet().size >= 6)
+    assertTrue(staticSuggestions.isEmpty())
 
     // 2. Correspondance par public cible selon l'âge des enfants
     assertTrue(
@@ -554,14 +577,14 @@ class ExampleRobolectricTest {
     )
     assertEquals(listOf("2", "3"), onlyMatchingKids.map { it.id })
 
-    // 4. Filtrage de la banque intégrée pour un célibataire (exclut "Vie de couple" et "Vie de famille")
-    val curatedBank = listOf(
+    // 4. Filtrage de thèmes personnalisés/générés pour un célibataire
+    val customList = listOf(
       com.example.data.local.StudyThemeIdea("Routine de couple", "Ecc 4:12", "Vie de couple"),
       com.example.data.local.StudyThemeIdea("Soirée avec enfants", "Deut 6:6-7", "Vie de famille"),
       com.example.data.local.StudyThemeIdea("Jéhovah notre Père", "Ps 25:14", "Connaître Jéhovah")
     )
     val singleFiltered = com.example.data.remote.FamilyProgramTailor.filterCuratedBankForFamily(
-      bank = curatedBank,
+      bank = customList,
       familyTypeCode = "single",
       childrenAges = emptyList(),
       onlyMatching = true
@@ -800,100 +823,65 @@ class ExampleRobolectricTest {
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   @Test
   fun testStudyMaterialsCatalogAndSessionApplication() = runBlocking {
-    val books = com.example.data.local.StudyMaterialsCatalog.REFERENCE_BOOKS
-    assertEquals(
-      listOf("Marche", "Foi", "Royaume", "Versets", "Isaïe I", "Isaïe II", "Daniel", "Recherche de Dieu", "Perspicace", "Index"),
-      books.map { it.code }
-    )
-    assertTrue(books.all { it.url.startsWith("https://") })
+    // Tous les thèmes pré-ajoutés ont été supprimés : catalogues statiques vides
+    assertTrue(com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES.isEmpty())
+    assertTrue(com.example.data.local.JwReferenceBooksCatalog.ALL_ENTRIES.isEmpty())
+    assertTrue(StudyProgramSeedData.CURATED_THEME_BANK.isEmpty())
 
-    assertEquals(13, com.example.data.local.StudyMaterialsCatalog.entriesBySection(com.example.data.local.StudyCatalogSection.COUPLE).size)
-    assertEquals(19, com.example.data.local.StudyMaterialsCatalog.entriesBySection(com.example.data.local.StudyCatalogSection.CHILDREN).size)
-    assertEquals(8, com.example.data.local.StudyMaterialsCatalog.entriesBySection(com.example.data.local.StudyCatalogSection.TEENS).size)
-    assertEquals(28, com.example.data.local.StudyMaterialsCatalog.entriesBySection(com.example.data.local.StudyCatalogSection.PERSONAL).size)
-    assertEquals(10, com.example.data.local.StudyMaterialsCatalog.entriesBySection(com.example.data.local.StudyCatalogSection.DIFFICULTIES).size)
-    assertEquals(12, com.example.data.local.StudyMaterialsCatalog.entriesBySection(com.example.data.local.StudyCatalogSection.ISAIAH).size)
-    assertEquals(6, com.example.data.local.StudyMaterialsCatalog.entriesBySection(com.example.data.local.StudyCatalogSection.DANIEL).size)
-    assertEquals(6, com.example.data.local.StudyMaterialsCatalog.entriesBySection(com.example.data.local.StudyCatalogSection.RELIGIONS).size)
-    assertEquals(8, com.example.data.local.StudyMaterialsCatalog.entriesBySection(com.example.data.local.StudyCatalogSection.INSIGHT_INDEX).size)
-    assertEquals(110, com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES.size)
-
-    com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES.forEach { entry ->
-      assertTrue(entry.title.isNotBlank())
-      assertTrue(entry.materials.isNotBlank())
-      assertTrue(entry.bookTags.isNotEmpty())
-      assertTrue("Plan ①②③ requis pour ${entry.id}", entry.studyPlan.contains("①") && entry.studyPlan.contains("②") && entry.studyPlan.contains("③"))
-    }
-    com.example.data.local.JwReferenceBooksCatalog.ALL_ENTRIES.forEach { entry ->
-      assertTrue("Lien direct requis pour ${entry.id}", entry.sourceUrl.startsWith("https://"))
-      assertTrue("ExtraLinks requis pour ${entry.id}", entry.extraLinks.isNotEmpty())
-    }
-
-    val searchMatches = com.example.data.local.StudyMaterialsCatalog.filterEntries(
-      section = com.example.data.local.StudyCatalogSection.DIFFICULTIES,
-      bookCode = "Marche",
-      query = "Découragement"
-    )
-    assertEquals(1, searchMatches.size)
-    assertEquals("Découragement", searchMatches.first().title)
-
-    val danielMatches = com.example.data.local.StudyMaterialsCatalog.filterEntries(
-      section = com.example.data.local.StudyCatalogSection.DANIEL,
-      bookCode = "Daniel",
-      query = "statue"
-    )
-    assertEquals(1, danielMatches.size)
-    assertEquals(com.example.data.local.JwReferenceBooksCatalog.URL_DANIEL, danielMatches.first().sourceUrl)
+    // Les helpers d'URL jw.org et WOL génèrent des liens localisés exploitables dans l'application
+    val frSearch = com.example.data.local.JwReferenceBooksCatalog.jwSearchUrl("prière persévérance", com.example.i18n.AppLanguage.FRENCH)
+    val enWol = com.example.data.local.JwReferenceBooksCatalog.wolSearchUrl("prayer", com.example.i18n.AppLanguage.ENGLISH)
+    val esSearch = com.example.data.local.JwReferenceBooksCatalog.jwSearchUrl("oración", com.example.i18n.AppLanguage.SPANISH)
+    assertTrue(frSearch.startsWith("https://www.jw.org/fr/recherche/"))
+    assertTrue(enWol.startsWith("https://wol.jw.org/en/wol/s/r1/lp-e"))
+    assertTrue(esSearch.startsWith("https://www.jw.org/es/busqueda/"))
 
     val testDispatcher = UnconfinedTestDispatcher()
     kotlinx.coroutines.Dispatchers.setMain(testDispatcher)
     try {
+      val context = ApplicationProvider.getApplicationContext<Context>()
       val studyRepo = StudyProgramRepository(studyDao)
-      studyRepo.ensureHorizonSeeded()
-      val personalVm = createTestVm { com.example.ui.study.EtudeIndividuelleViewModel(studyRepo) }
+      studyRepo.ensureHorizonSeeded(context)
 
-      val state = withTimeout(10_000L) {
-        personalVm.uiState.first { !it.isLoading && it.monthGroups.isNotEmpty() }
-      }
-      assertTrue(state.tailoredSuggestions.any { it.title == "Les fondations de la foi" })
-      assertTrue(state.tailoredSuggestions.any { it.title == "Découragement" })
-      assertTrue(state.tailoredSuggestions.any { it.title.contains("statue immense") })
-
-      val targetSession = studyDao.getSessionById("${StudyProgramSeedData.PROFILE_PERSONAL}_0_1")!!
-      personalVm.applyThemeToSession(targetSession, searchMatches.first().toStudyThemeIdea())
-
-      val updated = withTimeout(5_000L) {
-        studyDao.getSessionsByProfile(StudyProgramSeedData.PROFILE_PERSONAL)
-          .first { list ->
-            val match = list.firstOrNull { it.id == targetSession.id }
-            match != null && match.theme == "Découragement" && match.notes.contains("① Lire 1R 19:1-18")
-          }
-          .first { it.id == targetSession.id }
-      }
-      assertEquals("Découragement", updated.theme)
-      assertTrue(updated.references.contains("Paul"))
-      assertTrue(updated.chosenArticle.contains("Versets « Découragement »"))
-      assertTrue(updated.notes.contains("① Lire 1R 19:1-18"))
-      assertTrue(updated.isCustomTheme)
-
-      val secondSession = studyDao.getSessionById("${StudyProgramSeedData.PROFILE_PERSONAL}_0_2")!!
-      personalVm.applyThemeToSession(secondSession, danielMatches.first().toStudyThemeIdea())
-      val updatedDaniel = withTimeout(5_000L) {
-        studyDao.getSessionsByProfile(StudyProgramSeedData.PROFILE_PERSONAL)
-          .first { list ->
-            val match = list.firstOrNull { it.id == secondSession.id }
-            match != null && match.jwOrgSuggestedUrl == com.example.data.local.JwReferenceBooksCatalog.URL_DANIEL
-          }
-          .first { it.id == secondSession.id }
-      }
-      assertTrue(updatedDaniel.chosenArticle.contains(com.example.data.local.JwReferenceBooksCatalog.URL_DANIEL))
-      val resolvedLinks = com.example.data.local.StudyMaterialsCatalog.findResourceLinksForSession(
-        themeTitle = updatedDaniel.theme,
-        chosenArticle = updatedDaniel.chosenArticle,
-        notes = updatedDaniel.notes,
-        jwSuggestedUrl = updatedDaniel.jwOrgSuggestedUrl
+      val launchMonday = com.example.data.local.UserSituationPreferences.currentWeekMondayIso()
+      val aiGenerated = listOf(
+        com.example.data.remote.AiGeneratedSessionItem(
+          weekOffset = 0,
+          category = "Vie chrétienne",
+          theme = "Surmonter le découragement par la prière",
+          references = "1 Rois 19:1-18 ; Phil 4:6, 7",
+          materials = "Article jw.org sur le courage et la persévérance",
+          studyPlan = "① Lire 1R 19:1-18 (15 min)\n② Examiner l'article WOL (25 min)\n③ Appliquer et prier (20 min)",
+          primaryUrl = "https://www.jw.org/fr/la-bible-et-vous/paix-et-bonheur/decouragement/",
+          extraUrls = listOf("https://wol.jw.org/fr/wol/d/r30/lp-f/1200001234")
+        )
       )
-      assertTrue(resolvedLinks.any { it.url == com.example.data.local.JwReferenceBooksCatalog.URL_DANIEL })
+
+      val applied = studyRepo.applyGeneratedAiSessions(
+        profileType = StudyProgramSeedData.PROFILE_PERSONAL,
+        items = aiGenerated,
+        startMondayIso = launchMonday
+      )
+      assertEquals(1, applied.size)
+      val saved = studyDao.getSessionById(applied.first().id)!!
+      assertEquals(launchMonday, saved.mondayDateIso)
+      assertEquals("Surmonter le découragement par la prière", saved.theme)
+      assertTrue(saved.notes.contains("① Lire 1R 19:1-18"))
+      assertTrue(saved.isCustomTheme)
+
+      val resolvedLinks = com.example.utils.SessionLinksHelper.resolveSessionLinks(
+        session = saved,
+        lang = com.example.i18n.AppLanguage.FRENCH
+      )
+      assertTrue(resolvedLinks.any { it.url == "https://www.jw.org/fr/la-bible-et-vous/paix-et-bonheur/decouragement/" })
+      assertTrue(resolvedLinks.any { it.url == "https://wol.jw.org/fr/wol/d/r30/lp-f/1200001234" })
+
+      val fallback = com.example.utils.SessionLinksHelper.fallbackSearchLinkForTheme(
+        themeTitle = "La patience en famille",
+        lang = com.example.i18n.AppLanguage.FRENCH
+      )
+      assertNotNull(fallback)
+      assertTrue(fallback!!.url.startsWith("https://www.jw.org/fr/"))
     } finally {
       kotlinx.coroutines.Dispatchers.resetMain()
     }
@@ -950,7 +938,8 @@ class ExampleRobolectricTest {
       assertEquals(3, createdCustom.week)
 
       // 2. Déplacer une séance existante au 21 novembre 2026
-      val targetId = "${StudyProgramSeedData.PROFILE_FAMILY}_0_2"
+      val familyList = studyDao.getSessionsByProfileOnce(StudyProgramSeedData.PROFILE_FAMILY)
+      val targetId = familyList.first { !it.id.contains("_cal_") && !it.isCompleted }.id
       familyVm.rescheduleSessionToDate(
         sessionId = targetId,
         year = 2026,
@@ -1444,210 +1433,116 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun testThemesSectionCategoriesClickableMaterialsAndNoEmptyThemes() {
-    // 1. Aucun thème sans matières à examiner dans le catalogue, la banque intégrée ni les suggestions adaptées
-    assertTrue(
-      "Tous les thèmes du catalogue doivent contenir des matières",
-      com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES.all { it.materials.isNotBlank() }
-    )
-    assertTrue(
-      "Tous les thèmes de CURATED_THEME_BANK doivent contenir des matières",
-      StudyProgramSeedData.CURATED_THEME_BANK.all { it.materials.isNotBlank() && it.extraLinks.isNotEmpty() }
-    )
-    assertEquals(
-      com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES.size,
-      StudyProgramSeedData.CURATED_THEME_BANK.size
-    )
+  fun testPreAddedThemesDeletedAndLegacyCleanupPreservesUserWork() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.example.data.local.UserSituationPreferences.markLegacyCleanupDone(context, false)
 
-    com.example.data.remote.FamilyType.entries.forEach { familyType ->
-      val ages = if (familyType.supportsChildren) listOf(4, 9, 14) else emptyList()
-      val suggestions = com.example.data.remote.FamilyProgramTailor.getTailoredSuggestions(
-        familyTypeCode = familyType.code,
-        childrenAges = ages
-      )
-      assertTrue(
-        "Chaque suggestion pour ${familyType.code} doit avoir des matières et des liens cliquables",
-        suggestions.all { it.materials.isNotBlank() && it.extraLinks.isNotEmpty() }
-      )
+    // 1. Aucun thème pré-ajouté dans les catalogues ni dans la graine
+    assertTrue(com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES.isEmpty())
+    assertTrue(StudyProgramSeedData.CURATED_THEME_BANK.isEmpty())
+
+    // 2. Simuler des anciennes séances pré-remplies avant la refonte :
+    // - une non modifiée (à nettoyer)
+    // - une terminée (à préserver)
+    // - une avec note personnelle (à préserver)
+    val oldUnedited = com.example.data.local.StudySessionEntity(
+      id = "${StudyProgramSeedData.PROFILE_FAMILY}_0_1",
+      profileType = StudyProgramSeedData.PROFILE_FAMILY,
+      monthIndex = 0,
+      year = 2026,
+      month = 11,
+      monthName = "Décembre 2026",
+      week = 1,
+      mondayDateIso = "2026-12-14",
+      mondayDateShortFr = "14 déc.",
+      objective = "Connaître Jéhovah",
+      theme = "Ancien thème pré-ajouté",
+      references = "Ps 25:14",
+      chosenArticle = "",
+      notes = "",
+      isCompleted = false,
+      isCustomTheme = false
+    )
+    val oldCompleted = oldUnedited.copy(
+      id = "${StudyProgramSeedData.PROFILE_FAMILY}_0_2",
+      theme = "Thème déjà étudié par l'utilisateur",
+      isCompleted = true
+    )
+    val oldWithUserNote = oldUnedited.copy(
+      id = "${StudyProgramSeedData.PROFILE_FAMILY}_0_3",
+      theme = "Thème avec notes personnelles",
+      notes = "Ma note familiale importante"
+    )
+    studyDao.upsertSessions(listOf(oldUnedited, oldCompleted, oldWithUserNote))
+
+    val studyRepo = StudyProgramRepository(studyDao)
+    studyRepo.cleanLegacyPreseededThemesIfNeeded(context)
+
+    assertNull(
+      "L'ancien thème pré-ajouté non modifié doit être supprimé",
+      studyDao.getSessionById(oldUnedited.id)
+    )
+    studyRepo.ensureHorizonSeeded(context)
+    val reseededUnedited = studyDao.getSessionsByProfileOnce(StudyProgramSeedData.PROFILE_FAMILY)
+      .first { !it.isCompleted && it.notes.isBlank() }
+    assertEquals("", reseededUnedited.theme)
+    assertEquals("", reseededUnedited.objective)
+
+    val preservedCompleted = studyDao.getSessionById(oldCompleted.id)!!
+    assertEquals("Thème déjà étudié par l'utilisateur", preservedCompleted.theme)
+
+    val preservedNoted = studyDao.getSessionById(oldWithUserNote.id)!!
+    assertEquals("Thème avec notes personnelles", preservedNoted.theme)
+    assertEquals("Ma note familiale importante", preservedNoted.notes)
+
+    // 3. Le plan biblique démarre lui aussi sur la semaine/journée de lancement
+    val todayCal = java.util.Calendar.getInstance()
+    val planDefaultCal = java.util.Calendar.getInstance().apply {
+      timeInMillis = com.example.data.local.BiblePlanConfig.defaultStartDateMillis()
     }
-
-    // 2. Chaque thème possède des matières cliquables avec URL valide (https://) et une catégorie organisée
-    com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES.forEach { entry ->
-      val links = entry.resolveClickableMaterials()
-      assertTrue("Liens cliquables manquants pour ${entry.id}", links.isNotEmpty())
-      assertTrue(
-        "URL invalide dans ${entry.id}",
-        links.all { it.label.isNotBlank() && it.url.startsWith("https://") }
-      )
-    }
-
-    val prophecies = com.example.data.local.StudyMaterialsCatalog.entriesByThemeCategory(
-      com.example.data.local.StudyThemeCategory.PROPHETIES,
-      onlyFromProvidedLinks = true
-    )
-    val etudeDieu = com.example.data.local.StudyMaterialsCatalog.entriesByThemeCategory(
-      com.example.data.local.StudyThemeCategory.ETUDE_DE_DIEU,
-      onlyFromProvidedLinks = true
-    )
-    val rechercheVerite = com.example.data.local.StudyMaterialsCatalog.entriesByThemeCategory(
-      com.example.data.local.StudyThemeCategory.RECHERCHE_DE_VERITE,
-      onlyFromProvidedLinks = true
-    )
-    assertEquals(18, prophecies.size) // 12 Isaïe I & II + 6 Daniel
-    assertEquals(2, etudeDieu.size)   // Étude perspicace : personnages & notions doctrinales
-    assertEquals(12, rechercheVerite.size) // 6 Recherche de Dieu + 6 Perspicace/Index
-    assertEquals(32, prophecies.size + etudeDieu.size + rechercheVerite.size)
-
-    // 3. Vérification Compose UI de StudyThemesSectionScreen (catégories + matières cliquables)
-    var appliedFamilyTitle = ""
-    composeTestRule.setContent {
-      com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
-        com.example.ui.study.StudyThemesSectionScreen(
-          onApplyToFamily = { appliedFamilyTitle = it.title },
-          onApplyToPersonal = {}
-        )
-      }
-    }
-
-    composeTestRule.onNodeWithTag("study_themes_section_screen").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Thèmes d'étude & Matières").assertIsDisplayed()
-    // Paramètres/filtres masqués par défaut pour maximiser la visibilité des thèmes
-    composeTestRule.onNodeWithTag("themes_controls_panel").assertDoesNotExist()
-    composeTestRule.onNodeWithTag("toggle_themes_controls_button").assertIsDisplayed().performClick()
-    composeTestRule.onNodeWithTag("themes_controls_panel").assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag("theme_category_chip_PROPHETIES").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_category_chip_ETUDE_DE_DIEU").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_category_chip_RECHERCHE_DE_VERITE").assertIsDisplayed()
-
-    // Filtrer sur les thèmes extraits des 6 liens + catégorie Prophéties et vérifier les matières cliquables
-    composeTestRule.onNodeWithTag("filter_extracted_links_only").performClick()
-    composeTestRule.onNodeWithTag("theme_category_chip_PROPHETIES").performClick()
-    // Replier le panneau pour confirmer l'affichage du badge actif et la visibilité du programme
-    composeTestRule.onNodeWithTag("toggle_themes_controls_button").performClick()
-    composeTestRule.onNodeWithTag("themes_controls_panel").assertDoesNotExist()
-
-    composeTestRule.onNodeWithTag("themes_section_list")
-      .performScrollToNode(androidx.compose.ui.test.hasTestTag("theme_section_card_isa1_1"))
-    composeTestRule.onNodeWithTag("theme_section_card_isa1_1").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_material_link_isa1_1_0").performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_material_link_isa1_1_1").performScrollTo().assertIsDisplayed()
-
-    composeTestRule.onNodeWithTag("apply_theme_family_isa1_1").performScrollTo().performClick()
-    assertEquals("Un père, des fils rebelles & la sainteté de Jéhovah", appliedFamilyTitle)
+    assertEquals(todayCal.get(java.util.Calendar.YEAR), planDefaultCal.get(java.util.Calendar.YEAR))
+    assertEquals(todayCal.get(java.util.Calendar.DAY_OF_YEAR), planDefaultCal.get(java.util.Calendar.DAY_OF_YEAR))
   }
 
   @Test
-  fun testThemeSearchByKeywordsTitleAndMaterialLabels() {
-    // 1. Recherche insensible aux accents et multi-mots-clés sur titre + matières
-    val isaBabylon = com.example.data.local.StudyMaterialsCatalog.filterEntries(query = "isaie babylone")
-    assertTrue("La recherche 'isaie babylone' doit trouver au moins un thème", isaBabylon.isNotEmpty())
-    assertTrue(isaBabylon.any { it.id == "isa1_5" || it.title.contains("Babylone", ignoreCase = true) })
-
-    // 2. Recherche combinée par mots-clés présents dans les étiquettes cliquables / plans
-    val statueResults = com.example.data.local.StudyMaterialsCatalog.filterEntries(query = "statue immense")
-    assertTrue("La recherche sur matière cliquable 'statue immense' doit trouver Daniel ch. 4", statueResults.any { it.id == "dan_2" })
-
-    // 3. Recherche accentuée / désaccentuée (« ame » doit trouver « âme »)
-    val soulResults = com.example.data.local.StudyMaterialsCatalog.filterEntries(query = "ame")
-    assertTrue("La recherche 'ame' doit trouver les thèmes sur l'âme", soulResults.isNotEmpty())
-
-    // 4. Recherche combinée avec catégorie thématique et filtre non lus
-    val prayerPerso = com.example.data.local.StudyMaterialsCatalog.filterEntries(
-      themeCategory = com.example.data.local.StudyThemeCategory.VIE_CHRETIENNE_ET_EPREUVES,
-      query = "priere"
-    )
-    assertTrue(prayerPerso.isNotEmpty())
-
-    // 5. Requête introuvable retourne une liste vide
-    val empty = com.example.data.local.StudyMaterialsCatalog.filterEntries(query = "xyzinexistant123")
-    assertTrue(empty.isEmpty())
-  }
-
-  @Test
-  fun testThemeMaterialProgressRoomPersistenceAndComposeUi() = runBlocking {
+  fun testThemeMaterialProgressAndNotesRoomPersistence() = runBlocking {
     val progressDao = db.themeMaterialProgressDao()
     val progressRepo = com.example.data.repository.ThemeMaterialProgressRepository(progressDao)
+    val noteDao = db.themeMaterialNoteDao()
+    val noteRepo = com.example.data.repository.ThemeMaterialNoteRepository(noteDao)
 
-    val isa1 = com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES.first { it.id == "isa1_1" }
-    val links = isa1.resolveClickableMaterials()
-    assertTrue(links.size >= 2)
-
-    // Initialement aucune matière lue
-    val initialKeys = progressRepo.readMaterialKeys.first()
-    assertTrue(initialKeys.isEmpty())
-    val initialStats = com.example.data.local.StudyMaterialsCatalog.computeThemeCompletion(isa1, initialKeys)
-    assertEquals(0, initialStats.readMaterials)
-    assertEquals(0, initialStats.progressPercent)
-    assertFalse(initialStats.isCompleted)
-
-    // Cocher la 1re matière via Repository Room
-    progressRepo.toggleMaterialRead(isa1, 0, links[0])
-    val afterOne = progressRepo.readMaterialKeys.first()
-    assertTrue(afterOne.contains(com.example.data.local.StudyMaterialsCatalog.materialProgressKey("isa1_1", 0)))
-    val partialStats = com.example.data.local.StudyMaterialsCatalog.computeThemeCompletion(isa1, afterOne)
-    assertEquals(1, partialStats.readMaterials)
-    assertFalse(partialStats.isCompleted)
-
-    // Tout cocher sur le thème
-    progressRepo.setThemeAllMaterialsRead(isa1, isRead = true)
-    val afterAll = progressRepo.readMaterialKeys.first()
-    val completedStats = com.example.data.local.StudyMaterialsCatalog.computeThemeCompletion(isa1, afterAll)
-    assertEquals(links.size, completedStats.readMaterials)
-    assertEquals(100, completedStats.progressPercent)
-    assertTrue(completedStats.isCompleted)
-
-    // Tout décocher sur le thème
-    progressRepo.setThemeAllMaterialsRead(isa1, isRead = false)
-    val afterReset = progressRepo.readMaterialKeys.first()
-    assertFalse(com.example.data.local.StudyMaterialsCatalog.computeThemeCompletion(isa1, afterReset).isCompleted)
-
-    // Vérification Compose UI : recherche + cases à cocher + barre de progression + raccourci rappel
-    var readKeysState by mutableStateOf(emptySet<String>())
-    var reminderClicked = false
-    composeTestRule.setContent {
-      com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
-        com.example.ui.study.StudyThemesSectionScreen(
-          readMaterialKeys = readKeysState,
-          onToggleMaterialRead = { entry, idx, _ ->
-            val k = com.example.data.local.StudyMaterialsCatalog.materialProgressKey(entry.id, idx)
-            readKeysState = if (readKeysState.contains(k)) readKeysState - k else readKeysState + k
-          },
-          onToggleThemeAllRead = { entry, markRead ->
-            val keysForEntry = entry.resolveClickableMaterials().indices.map { idx ->
-              com.example.data.local.StudyMaterialsCatalog.materialProgressKey(entry.id, idx)
-            }.toSet()
-            readKeysState = if (markRead) readKeysState + keysForEntry else readKeysState - keysForEntry
-          },
-          onOpenDailyReminderSettings = { reminderClicked = true },
-          onApplyToFamily = {},
-          onApplyToPersonal = {}
-        )
-      }
-    }
-
-    composeTestRule.onNodeWithTag("toggle_themes_controls_button").performClick()
-    composeTestRule.onNodeWithTag("themes_open_daily_reminder_button").performClick()
-    assertTrue(reminderClicked)
-
-    // Saisir un mot-clé dans la barre de recherche et vérifier l'affichage des résultats
-    composeTestRule.onNodeWithTag("themes_section_search_input").performTextInput("Babylone")
-    composeTestRule.onNodeWithTag("themes_search_results_count").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("themes_section_list")
-      .performScrollToNode(androidx.compose.ui.test.hasTestTag("theme_section_card_isa1_3"))
-    composeTestRule.onNodeWithTag("theme_section_card_isa1_3").assertIsDisplayed()
-
-    // Cocher une matière puis tout le thème et vérifier le texte de progression
-    composeTestRule.onNodeWithTag("theme_material_checkbox_isa1_3_0").performScrollTo().performClick()
-    val oneKey = com.example.data.local.StudyMaterialsCatalog.materialProgressKey("isa1_3", 0)
-    assertTrue(readKeysState.contains(oneKey))
-
-    composeTestRule.onNodeWithTag("toggle_theme_complete_isa1_3").performScrollTo().performClick()
-    val isa3Stats = com.example.data.local.StudyMaterialsCatalog.computeThemeCompletion(
-      com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES.first { it.id == "isa1_3" },
-      readKeysState
+    val customEntry = com.example.data.local.StudyMaterialEntry(
+      id = "ai_gen_1",
+      section = com.example.data.local.StudyCatalogSection.PERSONAL,
+      groupLabel = "Prophéties",
+      bookTags = listOf("Daniel"),
+      title = "La statue de Daniel 2",
+      materials = "Daniel — Chapitre 4",
+      studyPlan = "① Lire Dan 2 ② Étudier la signification ③ Méditer",
+      sourceUrl = "https://wol.jw.org/fr/wol/h/r30/lp-f",
+      explicitCategory = com.example.data.local.StudyThemeCategory.PROPHETIES
     )
-    assertTrue(isa3Stats.isCompleted)
+    val links = customEntry.resolveClickableMaterials()
+    assertTrue(links.isNotEmpty())
+    val materialKey = com.example.data.local.StudyMaterialsCatalog.materialProgressKey(customEntry.id, 0)
+
+    assertTrue(progressRepo.readMaterialKeys.first().isEmpty())
+    progressRepo.toggleMaterialRead(customEntry, 0, links[0])
+    assertTrue(progressRepo.readMaterialKeys.first().contains(materialKey))
+
+    progressRepo.setThemeAllMaterialsRead(customEntry, isRead = false)
+    assertFalse(progressRepo.readMaterialKeys.first().contains(materialKey))
+
+    // Persistance des notes de matière
+    assertTrue(noteRepo.notesByMaterialKey.first().isEmpty())
+    noteRepo.saveNote(customEntry, 0, links[0], "  Méditation sur Daniel 2 : fidélité de Jéhovah.  ")
+    val afterSave = noteRepo.notesByMaterialKey.first()
+    assertEquals(
+      "Méditation sur Daniel 2 : fidélité de Jéhovah.",
+      afterSave[materialKey]?.noteContent
+    )
+    noteRepo.deleteNote(materialKey)
+    assertTrue(noteRepo.notesByMaterialKey.first().isEmpty())
   }
 
   @Test
@@ -1695,105 +1590,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun testThemeMaterialNotesRoomPersistenceAndComposeUi() = runBlocking {
-    val noteDao = db.themeMaterialNoteDao()
-    val noteRepo = com.example.data.repository.ThemeMaterialNoteRepository(noteDao)
-
-    val entry = com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES.first { it.id == "isa1_3" }
-    val links = entry.resolveClickableMaterials()
-    assertTrue(links.isNotEmpty())
-    val materialKey = com.example.data.local.StudyMaterialsCatalog.materialProgressKey(entry.id, 0)
-
-    // 1. Vérifier persistance Room via Repository (enregistrement, mise à jour, suppression)
-    assertTrue(noteRepo.notesByMaterialKey.first().isEmpty())
-
-    noteRepo.saveNote(entry, 0, links[0], "  Méditation sur Isaïe 13 : fidélité de Jéhovah.  ")
-    val afterSave = noteRepo.notesByMaterialKey.first()
-    assertEquals(
-      "Méditation sur Isaïe 13 : fidélité de Jéhovah.",
-      afterSave[materialKey]?.noteContent
-    )
-    assertEquals(entry.title, afterSave[materialKey]?.themeTitle)
-    assertEquals(links[0].label, afterSave[materialKey]?.materialLabel)
-
-    noteRepo.deleteNote(materialKey)
-    assertTrue(noteRepo.notesByMaterialKey.first().isEmpty())
-
-    // 2. Vérifier Compose UI : bouton 'Prendre une note' sous la matière cliquable, dialogue, affichage et suppression
-    var notesMap by mutableStateOf<Map<String, com.example.data.local.ThemeMaterialNoteEntity>>(emptyMap())
-
-    composeTestRule.setContent {
-      com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
-        com.example.ui.study.StudyThemesSectionScreen(
-          materialNotes = notesMap,
-          onSaveMaterialNote = { targetEntry, idx, targetLink, text ->
-            val key = com.example.data.local.StudyMaterialsCatalog.materialProgressKey(targetEntry.id, idx)
-            val trimmed = text.trim()
-            notesMap = if (trimmed.isEmpty()) {
-              notesMap - key
-            } else {
-              notesMap + (key to com.example.data.local.ThemeMaterialNoteEntity(
-                materialKey = key,
-                themeId = targetEntry.id,
-                themeTitle = targetEntry.title,
-                materialIndex = idx,
-                materialLabel = targetLink.label,
-                noteContent = trimmed
-              ))
-            }
-          },
-          onDeleteMaterialNote = { key ->
-            notesMap = notesMap - key
-          },
-          onApplyToFamily = {},
-          onApplyToPersonal = {}
-        )
-      }
-    }
-
-    composeTestRule.onNodeWithTag("toggle_themes_controls_button").performClick()
-    composeTestRule.onNodeWithTag("themes_section_search_input").performTextInput("Babylone")
-    composeTestRule.onNodeWithTag("themes_section_list")
-      .performScrollToNode(androidx.compose.ui.test.hasTestTag("theme_section_card_isa1_3"))
-
-    // Le bouton 'Prendre une note' est affiché sous la matière cliquable
-    composeTestRule.onNodeWithTag("take_note_button_isa1_3_0")
-      .performScrollTo()
-      .assertIsDisplayed()
-      .assertTextContains("Prendre une note")
-    composeTestRule.onNodeWithTag("take_note_button_isa1_3_0").performClick()
-
-    // Saisir et enregistrer une réflexion personnelle
-    composeTestRule.onNodeWithTag("theme_material_note_dialog").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_material_note_input")
-      .performTextInput("Jéhovah prédit avec précision la chute de Babylone.")
-    composeTestRule.onNodeWithTag("save_theme_material_note_button").performClick()
-
-    // La réflexion enregistrée s'affiche directement sous la matière
-    composeTestRule.onNodeWithTag("theme_material_note_card_isa1_3_0")
-      .performScrollTo()
-      .assertIsDisplayed()
-    composeTestRule.onNodeWithTag("theme_material_note_text_isa1_3_0", useUnmergedTree = true)
-      .assertIsDisplayed()
-    composeTestRule.onNodeWithText("Jéhovah prédit avec précision la chute de Babylone.").assertIsDisplayed()
-    assertEquals(
-      "Jéhovah prédit avec précision la chute de Babylone.",
-      notesMap[materialKey]?.noteContent
-    )
-
-    // Modifier puis supprimer la réflexion
-    composeTestRule.onNodeWithTag("take_note_button_isa1_3_0").performScrollTo().performClick()
-    composeTestRule.onNodeWithTag("theme_material_note_dialog").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("delete_theme_material_note_button")
-      .performScrollTo()
-      .assertIsDisplayed()
-      .performClick()
-    composeTestRule.waitForIdle()
-    assertFalse(notesMap.containsKey(materialKey))
-  }
-
-  @Test
-  fun testExportAllNotesDialogAndThemesButtonUi() {
+  fun testExportAllNotesDialogAndClipboardUi() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
     val themeNote = com.example.data.local.ThemeMaterialNoteEntity(
@@ -1809,15 +1606,9 @@ class ExampleRobolectricTest {
       notes = "Le Seigneur est mon berger."
     )
 
-    var openExportDialog by mutableStateOf(false)
+    var openExportDialog by mutableStateOf(true)
     composeTestRule.setContent {
       com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
-        com.example.ui.study.StudyThemesSectionScreen(
-          materialNotes = mapOf(themeNote.materialKey to themeNote),
-          onOpenNotesExport = { openExportDialog = true },
-          onApplyToFamily = {},
-          onApplyToPersonal = {}
-        )
         if (openExportDialog) {
           com.example.ui.study.NotesExportDialog(
             bibleNotes = listOf(bibleReading),
@@ -1831,13 +1622,6 @@ class ExampleRobolectricTest {
       }
     }
 
-    // 1. Le bouton Exporter dans Thèmes & Matières est accessible après ouverture du panneau d'outils
-    composeTestRule.onNodeWithTag("toggle_themes_controls_button").performClick()
-    composeTestRule.onNodeWithTag("themes_open_export_notes_button")
-      .assertIsDisplayed()
-      .performClick()
-
-    // 2. Vérifier toutes les options de sauvegarde et partage (PDF + Texte + Presse-papiers + Imprimer)
     composeTestRule.onNodeWithTag("notes_export_dialog").assertIsDisplayed()
     composeTestRule.onNodeWithText("2 note(s) prête(s) à être exportée(s) :", substring = true).assertIsDisplayed()
     composeTestRule.onNodeWithTag("export_pdf_button").performScrollTo().assertIsDisplayed()
@@ -1847,7 +1631,6 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("copy_all_notes_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("print_notes_pdf_button").performScrollTo().assertIsDisplayed()
 
-    // 3. Copier toutes les notes dans le presse-papiers vérifie le contenu unifié
     composeTestRule.onNodeWithTag("copy_all_notes_button").performClick()
     composeTestRule.waitForIdle()
     assertFalse(openExportDialog)
@@ -2022,13 +1805,33 @@ class ExampleRobolectricTest {
     assertTrue(details.verses.any { it.contains("Proverbes 14:29") })
     assertTrue(details.verses.any { it.contains("Colossiens 3:12") })
 
-    // 3. Vérifier que la recherche s'appuie sur jw.org et wol.jw.org et garantit >= 1h d'étude par source
+    // 3. Vérifier que la recherche s'appuie sur jw.org et wol.jw.org (via cache local Room hors ligne) et garantit >= 1h d'étude
+    val sampleCachedArticles = listOf(
+      com.example.data.local.JwArticleCacheEntity(
+        url = "https://www.jw.org/fr/la-bible-et-vous/couples-et-familles/patience/",
+        title = "Cultiver la patience en famille lors du culte familial",
+        category = "Pour la famille",
+        summary = "Conseils bibliques pour les couples et enfants sur la patience (Pr 14:29).",
+        publishedDate = "2026-12-14",
+        profileHint = "family",
+        fetchedAt = System.currentTimeMillis()
+      ),
+      com.example.data.local.JwArticleCacheEntity(
+        url = "https://wol.jw.org/fr/wol/d/r30/lp-f/1200003425",
+        title = "Patience — Culte familial et persévérance",
+        category = "Bibliothèque WOL",
+        summary = "Étude approfondie de la patience chrétienne.",
+        publishedDate = "2026-12-14",
+        profileHint = "both",
+        fetchedAt = System.currentTimeMillis()
+      )
+    )
     val foundReport = service.searchJwOrgOnly(
       userQuery = "culte familial patience",
       mode = com.example.data.remote.JwAgentStudyMode.FAMILY_WORSHIP,
       familySummary = "Couple avec 2 enfants (6 ans, 10 ans)",
       childrenAges = listOf(6, 10),
-      cachedArticles = emptyList(),
+      cachedArticles = sampleCachedArticles,
       isOnline = false
     )
     assertTrue(foundReport.queriesExecuted.any { it.contains("site:jw.org") })
@@ -2796,7 +2599,7 @@ class ExampleRobolectricTest {
 
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   @Test
-  fun testCulteFamilialQuickProfileSelectorAdjustsThemeSuggestions() {
+  fun testCulteFamilialQuickProfileSelectorUpdatesSituationLabel() {
     kotlinx.coroutines.Dispatchers.setMain(UnconfinedTestDispatcher())
     try {
       val studyRepo = StudyProgramRepository(studyDao)
@@ -2811,18 +2614,18 @@ class ExampleRobolectricTest {
 
       composeTestRule.waitUntil(timeoutMillis = 5000L) {
         Thread.sleep(20)
-        !familyVm.uiState.value.isLoading && familyVm.uiState.value.tailoredSuggestions.isNotEmpty()
+        !familyVm.uiState.value.isLoading
       }
       composeTestRule.waitForIdle()
 
       // Panneau d'options masqué par défaut pour améliorer la visibilité du programme
-      composeTestRule.onNodeWithTag("study_controls_panel_${com.example.data.local.StudyProgramSeedData.PROFILE_FAMILY}").assertDoesNotExist()
+      composeTestRule.onNodeWithTag("study_controls_panel_${StudyProgramSeedData.PROFILE_FAMILY}").assertDoesNotExist()
       composeTestRule.onNodeWithTag("culte_familial_profile_selector").assertDoesNotExist()
-      composeTestRule.onNodeWithTag("toggle_study_controls_button_${com.example.data.local.StudyProgramSeedData.PROFILE_FAMILY}")
+      composeTestRule.onNodeWithTag("toggle_study_controls_button_${StudyProgramSeedData.PROFILE_FAMILY}")
         .assertIsDisplayed()
         .performClick()
       composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithTag("study_controls_panel_${com.example.data.local.StudyProgramSeedData.PROFILE_FAMILY}").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("study_controls_panel_${StudyProgramSeedData.PROFILE_FAMILY}").assertIsDisplayed()
 
       // Sélecteur visible avec les 3 profils et vue initiale Couple
       composeTestRule.onNodeWithTag("culte_familial_profile_selector").assertIsDisplayed()
@@ -2834,15 +2637,12 @@ class ExampleRobolectricTest {
         com.example.ui.study.QuickFamilyViewProfile.COUPLE,
         familyVm.uiState.value.activeFamilyViewProfile
       )
-      assertTrue(familyVm.uiState.value.suggestionCategories.contains("Couple seul"))
-      assertFalse(familyVm.uiState.value.suggestionCategories.contains("Célibataire"))
 
-      // Basculer sur « Avec enfants » -> suggestions adaptées aux enfants et ados
+      // Basculer sur « Avec enfants »
       composeTestRule.onNodeWithTag("family_profile_chip_with_children").performClick()
       composeTestRule.waitUntil(timeoutMillis = 5000L) {
         Thread.sleep(20)
-        familyVm.uiState.value.activeFamilyViewProfile == com.example.ui.study.QuickFamilyViewProfile.WITH_CHILDREN &&
-          familyVm.uiState.value.suggestionCategories.contains("Vie de famille")
+        familyVm.uiState.value.activeFamilyViewProfile == com.example.ui.study.QuickFamilyViewProfile.WITH_CHILDREN
       }
       composeTestRule.waitForIdle()
 
@@ -2850,17 +2650,13 @@ class ExampleRobolectricTest {
         com.example.data.remote.FamilyType.COUPLE_WITH_CHILDREN.code,
         familyVm.uiState.value.effectiveFamilyTypeCode
       )
-      assertTrue(familyVm.uiState.value.suggestionCategories.contains("Vie de famille"))
-      assertTrue(familyVm.uiState.value.suggestionCategories.contains("Ados (12+ ans)"))
-      assertFalse(familyVm.uiState.value.suggestionCategories.contains("Couple seul"))
       assertEquals("Couple avec enfant(s)", familyVm.uiState.value.familySummaryLabel)
 
-      // Basculer sur « Célibataire » -> suggestions adaptées au profil célibataire
+      // Basculer sur « Célibataire »
       composeTestRule.onNodeWithTag("family_profile_chip_single").performClick()
       composeTestRule.waitUntil(timeoutMillis = 5000L) {
         Thread.sleep(20)
-        familyVm.uiState.value.activeFamilyViewProfile == com.example.ui.study.QuickFamilyViewProfile.SINGLE &&
-          familyVm.uiState.value.suggestionCategories.contains("Célibataire")
+        familyVm.uiState.value.activeFamilyViewProfile == com.example.ui.study.QuickFamilyViewProfile.SINGLE
       }
       composeTestRule.waitForIdle()
 
@@ -2868,28 +2664,25 @@ class ExampleRobolectricTest {
         com.example.data.remote.FamilyType.SINGLE.code,
         familyVm.uiState.value.effectiveFamilyTypeCode
       )
-      assertTrue(familyVm.uiState.value.suggestionCategories.contains("Célibataire"))
-      assertFalse(familyVm.uiState.value.suggestionCategories.contains("Couple seul"))
-      assertFalse(familyVm.uiState.value.suggestionCategories.contains("Vie de famille"))
       assertEquals("Célibataire", familyVm.uiState.value.familySummaryLabel)
 
       // Revenir sur « Couple » puis masquer le panneau
       composeTestRule.onNodeWithTag("family_profile_chip_couple").performClick()
       composeTestRule.waitUntil(timeoutMillis = 5000L) {
         Thread.sleep(20)
-        familyVm.uiState.value.activeFamilyViewProfile == com.example.ui.study.QuickFamilyViewProfile.COUPLE &&
-          familyVm.uiState.value.suggestionCategories.contains("Couple seul")
+        familyVm.uiState.value.activeFamilyViewProfile == com.example.ui.study.QuickFamilyViewProfile.COUPLE
       }
       assertEquals(
         com.example.data.remote.FamilyType.COUPLE.code,
         familyVm.uiState.value.effectiveFamilyTypeCode
       )
 
-      composeTestRule.onNodeWithTag("toggle_study_controls_button_${com.example.data.local.StudyProgramSeedData.PROFILE_FAMILY}")
+      composeTestRule.onNodeWithTag("toggle_study_controls_button_${StudyProgramSeedData.PROFILE_FAMILY}")
         .performClick()
       composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithTag("study_controls_panel_${com.example.data.local.StudyProgramSeedData.PROFILE_FAMILY}").assertDoesNotExist()
+      composeTestRule.onNodeWithTag("study_controls_panel_${StudyProgramSeedData.PROFILE_FAMILY}").assertDoesNotExist()
     } finally {
+      testViewModelStore.clear()
       kotlinx.coroutines.Dispatchers.resetMain()
     }
   }
@@ -2924,6 +2717,7 @@ class ExampleRobolectricTest {
       composeTestRule.onNodeWithTag("study_controls_panel_${com.example.data.local.StudyProgramSeedData.PROFILE_PERSONAL}").assertIsDisplayed()
       composeTestRule.onNodeWithTag("culte_familial_profile_selector").assertDoesNotExist()
     } finally {
+      testViewModelStore.clear()
       kotlinx.coroutines.Dispatchers.resetMain()
     }
   }
@@ -3005,6 +2799,7 @@ class ExampleRobolectricTest {
       assertTrue("Le titre Étude individuelle doit être large et horizontal ($personalTitleWidth x $personalTitleHeight)", personalTitleWidth > 180.dp && personalTitleWidth > personalTitleHeight * 2)
       assertTrue("Le sous-titre Étude individuelle doit être large et horizontal ($personalSubtitleWidth x $personalSubtitleHeight)", personalSubtitleWidth > 180.dp && personalSubtitleWidth > personalSubtitleHeight * 2)
     } finally {
+      testViewModelStore.clear()
       kotlinx.coroutines.Dispatchers.resetMain()
     }
   }
@@ -3120,7 +2915,6 @@ class ExampleRobolectricTest {
       val personalSessions = runBlocking {
         studyDao.getSessionsByProfile(StudyProgramSeedData.PROFILE_PERSONAL).first()
       }
-      var navigatedToThemes = false
 
       composeTestRule.setContent {
         com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
@@ -3142,8 +2936,7 @@ class ExampleRobolectricTest {
               } else {
                 familyVm.insertThemeOnDate(idea, year, monthZero, day)
               }
-            },
-            onNavigateToThemes = { navigatedToThemes = true }
+            }
           )
         }
       }
@@ -3157,7 +2950,7 @@ class ExampleRobolectricTest {
       composeTestRule.onNodeWithTag("jw_agent_add_to_themes_1").performScrollTo().assertIsDisplayed()
       composeTestRule.onNodeWithTag("jw_agent_plan_theme_1").performScrollTo().assertIsDisplayed()
 
-      // 2. Ajouter le thème #1 aux thèmes d'étude existants (catégorie Prophéties, public Couple)
+      // 2. Sauvegarder le thème #1 dans mes thèmes enregistrés (catégorie Prophéties, public Couple)
       composeTestRule.onNodeWithTag("jw_agent_add_to_themes_0").performScrollTo().performClick()
       composeTestRule.waitForIdle()
       composeTestRule.onNodeWithTag("jw_agent_save_to_themes_dialog").assertIsDisplayed()
@@ -3179,14 +2972,11 @@ class ExampleRobolectricTest {
 
       composeTestRule.onNodeWithTag("jw_agent_theme_saved_badge_0").performScrollTo().assertIsDisplayed()
       composeTestRule.onNodeWithTag("jw_agent_inserted_banner").assertIsDisplayed()
-      composeTestRule.onNodeWithTag("jw_agent_view_themes_button").assertIsDisplayed().performClick()
-      assertTrue(navigatedToThemes)
 
-      // 3. Planifier le thème #2 à une date choisie (27 du mois) en Étude individuelle + sauvegarde dans Thèmes
+      // 3. Planifier le thème #2 à une date choisie (27 du mois) en Étude individuelle
       composeTestRule.onNodeWithTag("jw_agent_plan_theme_1").performScrollTo().performClick()
       composeTestRule.waitForIdle()
       composeTestRule.onNodeWithTag("jw_agent_insert_planning_dialog").assertIsDisplayed()
-      // Le thème #2 doit être pré-sélectionné et le calendrier ouvert directement sur "Choisir une date"
       composeTestRule.onNodeWithTag("plan_theme_title_input").assertTextContains("Garder une foi forte face aux épreuves")
       composeTestRule.onNodeWithTag("plan_target_personal").performScrollTo().performClick()
       composeTestRule.onNodeWithTag("plan_calendar_day_27").performScrollTo().performClick()
@@ -3205,7 +2995,6 @@ class ExampleRobolectricTest {
       }
       composeTestRule.waitForIdle()
 
-      // Vérifier l'intégration dans tailoredSuggestions du ViewModel
       val updatedFamilyState = runBlocking {
         withTimeout(5000L) {
           familyVm.uiState.first { state ->
@@ -3227,7 +3016,7 @@ class ExampleRobolectricTest {
 
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   @Test
-  fun testCustomAddedThemesIntegrateIntoStudyThemesScreenAndDeleteCleanly() {
+  fun testCustomAddedThemesIntegrateIntoViewModelAndDeleteCleanly() {
     kotlinx.coroutines.Dispatchers.setMain(UnconfinedTestDispatcher())
     try {
       val customDao = db.customStudyThemeDao()
@@ -3249,35 +3038,21 @@ class ExampleRobolectricTest {
         )!!
       }
 
-      composeTestRule.setContent {
-        val customs by studyRepo.getCustomStudyThemes().collectAsState(initial = emptyList())
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
-        com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
-          com.example.ui.study.StudyThemesSectionScreen(
-            customEntries = customs.map { it.toStudyMaterialEntry() },
-            onDeleteCustomTheme = { id ->
-              scope.launch { studyRepo.deleteCustomStudyTheme(id) }
-            },
-            onApplyToFamily = {},
-            onApplyToPersonal = {}
-          )
+      val personalVm = createTestVm { com.example.ui.study.EtudeIndividuelleViewModel(studyRepo) }
+      val withCustom = runBlocking {
+        withTimeout(5000L) {
+          personalVm.uiState.first { !it.isLoading && it.customThemeEntries.any { e -> e.id == savedEntity.id } }
         }
       }
-      composeTestRule.waitForIdle()
+      assertTrue(withCustom.tailoredSuggestions.any { it.title == "Le Royaume établi en 1914 (Thème Agent)" })
 
-      composeTestRule.onNodeWithTag("themes_section_list")
-        .performScrollToNode(androidx.compose.ui.test.hasTestTag("theme_section_card_${savedEntity.id}"))
-      composeTestRule.onNodeWithTag("theme_section_card_${savedEntity.id}").assertIsDisplayed()
-      composeTestRule.onNodeWithTag("custom_theme_badge_${savedEntity.id}").assertIsDisplayed()
-      composeTestRule.onAllNodesWithText("Le Royaume établi en 1914 (Thème Agent)").onFirst().assertIsDisplayed()
-
-      composeTestRule.onNodeWithTag("delete_custom_theme_${savedEntity.id}").performClick()
-      composeTestRule.waitUntil(timeoutMillis = 5000L) {
-        Thread.sleep(20)
-        runBlocking { customDao.getAllCustomThemesOnce().isEmpty() }
+      runBlocking { studyRepo.deleteCustomStudyTheme(savedEntity.id) }
+      val afterDelete = runBlocking {
+        withTimeout(5000L) {
+          personalVm.uiState.first { it.customThemeEntries.none { e -> e.id == savedEntity.id } }
+        }
       }
-      composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithTag("theme_section_card_${savedEntity.id}").assertDoesNotExist()
+      assertFalse(afterDelete.tailoredSuggestions.any { it.title == "Le Royaume établi en 1914 (Thème Agent)" })
     } finally {
       kotlinx.coroutines.Dispatchers.resetMain()
     }
@@ -3583,96 +3358,128 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun testLoadNewDifferentThemesAndResetToInitialRestoresOriginalSchedule() = runBlocking {
-    val studyRepo = StudyProgramRepository(studyDao, customThemeDao = db.customStudyThemeDao())
-    studyRepo.ensureHorizonSeeded()
-    val currentMonthIdx = StudyProgramSeedData.getMonthIndex(
-      java.util.Calendar.getInstance().get(java.util.Calendar.YEAR),
-      java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
-    ).coerceAtLeast(0)
+  fun testAiProgramGenerationParsingBatchPersistenceAndClearUpcoming() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.example.data.local.UserSituationPreferences.ensureLaunchAnchorInitialized(context)
+    val launchMonday = com.example.data.local.UserSituationPreferences.currentWeekMondayIso()
 
-    val initialSeedNormalized = StudyProgramSeedData.getInitialSeedThemeTitlesNormalized()
-    val upcomingBefore = studyDao.getSessionsByProfileOnce(StudyProgramSeedData.PROFILE_FAMILY)
-      .filter { !it.isCompleted && it.monthIndex >= currentMonthIdx }
-    assertTrue("Des séances à venir doivent exister", upcomingBefore.isNotEmpty())
+    // 1. Tester le parsing JSON du générateur IA + assainissement des URLs
+    val aiService = com.example.data.remote.AiProgramGeneratorService()
+    val sampleJson = """
+      {
+        "sessions": [
+          {
+            "weekOffset": 0,
+            "category": "Vie chrétienne",
+            "theme": "Cultiver la paix en famille",
+            "references": "Éphésiens 4:31, 32 ; Romains 12:18",
+            "materials": "Article jw.org sur la paix familiale",
+            "studyPlan": "① Lire Éph 4:31-32 (15 min)\n② Discuter en famille (25 min)\n③ Prier ensemble (20 min)",
+            "primaryUrl": "https://www.jw.org/fr/la-bible-et-vous/paix/",
+            "extraUrls": [
+              "https://wol.jw.org/fr/wol/d/r30/lp-f/1200003344",
+              "https://evil.example.com/phishing"
+            ]
+          },
+          {
+            "weekOffset": 1,
+            "category": "Prophéties",
+            "theme": "Espérance du Royaume",
+            "references": "Matthieu 6:9, 10",
+            "materials": "Le Royaume de Dieu règne !",
+            "studyPlan": "① Lecture ② Recherche ③ Application",
+            "primaryUrl": "https://not-jw.example.net/bad"
+          }
+        ]
+      }
+    """.trimIndent()
 
-    // Ajouter une note personnelle sur la première séance à venir pour vérifier sa préservation
-    val firstTarget = upcomingBefore.first()
-    val originalFirstTheme = firstTarget.theme
-    studyRepo.updateNotes(firstTarget.id, "Note personnelle importante de la famille")
-
-    // 1. Charger de nouveaux thèmes variés différents du programme initial (lot 1)
-    val loadedBatch1 = studyRepo.loadNewDifferentThemes(
-      profileType = StudyProgramSeedData.PROFILE_FAMILY,
-      familyTypeCode = "couple",
-      childrenAges = emptyList(),
-      source = com.example.data.local.StudyThemePoolSource.ALL_VARIED,
-      rotationSeed = 1,
-      includePastAndCompleted = false,
-      keepExistingNotes = true,
-      currentMonthIndex = currentMonthIdx
+    val parsed = aiService.parseJsonResponse(
+      jsonText = sampleJson,
+      expectedStartOffset = 0,
+      expectedCount = 4,
+      verifiedSources = emptyList(),
+      lang = com.example.i18n.AppLanguage.FRENCH
     )
-    assertTrue("Des nouveaux thèmes doivent être appliqués", loadedBatch1.isNotEmpty())
-    loadedBatch1.forEach { session ->
-      assertFalse(
-        "Le thème chargé '${session.theme}' ne doit pas figurer dans les thèmes initiaux",
-        initialSeedNormalized.contains(session.theme.trim().lowercase())
-      )
-      assertTrue("Chaque thème rechargé doit être marqué personnalisé", session.isCustomTheme)
+    assertEquals(2, parsed.size)
+    assertEquals("https://www.jw.org/fr/la-bible-et-vous/paix/", parsed[0].primaryUrl)
+    // Domaine non-jw.org filtré automatiquement
+    assertFalse(parsed[0].extraUrls.any { it.contains("evil.example.com") })
+    assertTrue(parsed[0].extraUrls.contains("https://wol.jw.org/fr/wol/d/r30/lp-f/1200003344"))
+    assertTrue(parsed[1].primaryUrl.startsWith("https://www.jw.org/fr/"))
+
+    // 2. Application dans Room à partir de la semaine de lancement et respect des règles Firestore
+    val studyRepo = StudyProgramRepository(studyDao)
+    studyRepo.ensureHorizonSeeded(context)
+
+    val firstSlot = studyDao.getSessionsByProfileOnce(StudyProgramSeedData.PROFILE_FAMILY)
+      .first { it.mondayDateIso == launchMonday }
+    studyRepo.updateNotes(firstSlot.id, "Note personnelle de la famille à garder")
+
+    val applied = studyRepo.applyGeneratedAiSessions(
+      profileType = StudyProgramSeedData.PROFILE_FAMILY,
+      items = parsed,
+      startMondayIso = launchMonday,
+      keepExistingNotes = true
+    )
+    assertEquals(2, applied.size)
+    applied.forEach { s ->
+      assertTrue("monthIndex hors limites pour ${s.id}", s.monthIndex in 0..600)
+      assertTrue("week hors limites pour ${s.id}", s.week in 1..5)
+      assertTrue("objective > 80 pour ${s.id}", s.objective.length in 1..80)
+      assertTrue("theme > 200 pour ${s.id}", s.theme.length in 1..200)
+      assertTrue("references > 300 pour ${s.id}", s.references.length <= 300)
+      assertTrue("chosenArticle > 400 pour ${s.id}", s.chosenArticle.length <= 400)
+      assertTrue("notes > 4000 pour ${s.id}", s.notes.length <= 4000)
     }
-    val reloadedFirst = studyRepo.getSessionById(firstTarget.id)!!
-    assertTrue(
-      "La note personnelle existante doit être conservée",
-      reloadedFirst.notes.contains("Note personnelle importante de la famille")
-    )
-    assertTrue(
-      "Le plan ①②③ doit être inclus dans les notes du nouveau thème",
-      reloadedFirst.notes.contains("①")
-    )
 
-    // 2. Charger une 2e rotation : doit fournir des thèmes différents du lot 1 et toujours hors programme initial
-    val batch1Titles = loadedBatch1.map { it.theme.trim().lowercase() }.toSet()
-    val loadedBatch2 = studyRepo.loadNewDifferentThemes(
+    val updatedFirst = studyDao.getSessionById(firstSlot.id)!!
+    assertEquals("Cultiver la paix en famille", updatedFirst.theme)
+    assertTrue(updatedFirst.notes.contains("Note personnelle de la famille à garder"))
+    assertTrue(updatedFirst.notes.contains("https://www.jw.org/fr/la-bible-et-vous/paix/"))
+
+    // 3. Effacer les thèmes à venir tout en conservant la note personnelle
+    val cleared = studyRepo.clearProgramThemes(
       profileType = StudyProgramSeedData.PROFILE_FAMILY,
-      familyTypeCode = "couple",
-      childrenAges = emptyList(),
-      source = com.example.data.local.StudyThemePoolSource.PROPHETIC_AND_RESEARCH,
-      rotationSeed = 2,
-      includePastAndCompleted = false,
+      includeCompleted = false,
       keepExistingNotes = true,
-      currentMonthIndex = currentMonthIdx
+      minMondayIso = launchMonday
     )
-    assertTrue(loadedBatch2.isNotEmpty())
-    loadedBatch2.forEach { session ->
-      assertFalse(initialSeedNormalized.contains(session.theme.trim().lowercase()))
-    }
-    val batch2Titles = loadedBatch2.map { it.theme.trim().lowercase() }.toSet()
-    assertTrue("La rotation doit renouveler les thèmes par rapport au lot 1", batch2Titles != batch1Titles)
-
-    // 3. Réinitialiser aux thèmes initiaux
-    val resetSessions = studyRepo.resetProgramThemesToInitial(
-      profileType = StudyProgramSeedData.PROFILE_FAMILY,
-      familyTypeCode = "couple",
-      childrenAges = emptyList(),
-      includePastAndCompleted = false,
-      keepExistingNotes = false,
-      currentMonthIndex = currentMonthIdx
-    )
-    assertTrue(resetSessions.isNotEmpty())
-    val restoredFirst = studyRepo.getSessionById(firstTarget.id)!!
-    assertEquals("Le thème initial exact doit être restauré", originalFirstTheme, restoredFirst.theme)
-    assertFalse("isCustomTheme doit redevenir false après réinitialisation", restoredFirst.isCustomTheme)
-    assertEquals("Sans keepExistingNotes, les notes doivent être vidées", "", restoredFirst.notes)
+    assertTrue(cleared.isNotEmpty())
+    val clearedFirst = studyDao.getSessionById(firstSlot.id)!!
+    assertEquals("", clearedFirst.theme)
+    assertTrue(clearedFirst.notes.contains("Note personnelle de la famille à garder"))
   }
 
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   @Test
   @Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
-  fun testResetAndReloadThemesDialogWorkflowInCulteFamilialScreen() {
+  fun testAiProgramGeneratorDialogCurrentUpcomingAndInAppLinkUi() {
     kotlinx.coroutines.Dispatchers.setMain(UnconfinedTestDispatcher())
     try {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      com.example.data.local.UserSituationPreferences.ensureLaunchAnchorInitialized(context)
+      val launchMonday = com.example.data.local.UserSituationPreferences.currentWeekMondayIso()
+
       val studyRepo = StudyProgramRepository(studyDao, customThemeDao = db.customStudyThemeDao())
-      runBlocking { studyRepo.ensureHorizonSeeded() }
+      runBlocking {
+        studyRepo.ensureHorizonSeeded(context)
+        studyRepo.applyGeneratedAiSessions(
+          profileType = StudyProgramSeedData.PROFILE_FAMILY,
+          items = listOf(
+            com.example.data.remote.AiGeneratedSessionItem(
+              weekOffset = 0,
+              category = "Foyer",
+              theme = "Cultiver la joie dans notre foyer",
+              references = "Néhémie 8:10",
+              materials = "Article jw.org",
+              studyPlan = "① Lire ② Discuter ③ Prier",
+              primaryUrl = "https://www.jw.org/fr/"
+            )
+          ),
+          startMondayIso = launchMonday
+        )
+      }
       val vm = createTestVm { com.example.ui.study.CulteFamilialViewModel(studyRepo) }
 
       composeTestRule.setContent {
@@ -3685,131 +3492,555 @@ class ExampleRobolectricTest {
 
       composeTestRule.waitUntil(timeoutMillis = 5000L) {
         Thread.sleep(20)
-        !vm.uiState.value.isLoading && vm.uiState.value.monthGroups.isNotEmpty()
+        !vm.uiState.value.isLoading && vm.uiState.value.currentWeekSession != null
       }
       composeTestRule.waitForIdle()
 
-      val currentMonthIdx = StudyProgramSeedData.getMonthIndex(
-        java.util.Calendar.getInstance().get(java.util.Calendar.YEAR),
-        java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
-      ).coerceAtLeast(0)
-      val initialSeedNormalized = StudyProgramSeedData.getInitialSeedThemeTitlesNormalized()
-      val firstUpcomingInitial = runBlocking {
-        studyDao.getSessionsByProfileOnce(StudyProgramSeedData.PROFILE_FAMILY)
-          .first { !it.isCompleted && it.monthIndex >= currentMonthIdx }
-      }
+      // 1. La semaine en cours et les programmes à venir sont visibles immédiatement
+      composeTestRule.onNodeWithTag("current_week_spotlight_${StudyProgramSeedData.PROFILE_FAMILY}")
+        .assertIsDisplayed()
+      composeTestRule.onNodeWithText("Semaine en cours").assertIsDisplayed()
+      composeTestRule.onAllNodesWithText("Cultiver la joie dans notre foyer", substring = true)
+        .onFirst()
+        .assertIsDisplayed()
+      composeTestRule.onNodeWithTag("upcoming_programs_header_${StudyProgramSeedData.PROFILE_FAMILY}")
+        .performScrollTo()
+        .assertIsDisplayed()
 
-      // 1. Ouvrir la boîte de dialogue via le bouton rapide sur la carte d'idées
-      composeTestRule.onNodeWithTag("quick_reload_themes_button_${StudyProgramSeedData.PROFILE_FAMILY}")
+      // 2. Cliquer sur un lien de la semaine en cours ouvre le navigateur intégré dans l'application
+      composeTestRule.onNodeWithTag("current_week_link_${StudyProgramSeedData.PROFILE_FAMILY}_0")
+        .performScrollTo()
+        .performClick()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("in_app_link_browser_dialog").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("in_app_browser_close_button").performClick()
+      composeTestRule.waitForIdle()
+
+      // 3. Ouvrir le générateur IA (Semaine / Mois / Année + besoins spécifiques + vider)
+      composeTestRule.onNodeWithTag("quick_open_ai_generator_${StudyProgramSeedData.PROFILE_FAMILY}")
         .performScrollTo()
         .performClick()
       composeTestRule.waitForIdle()
 
-      composeTestRule.onNodeWithTag("reset_reload_themes_dialog").assertIsDisplayed()
-      composeTestRule.onNodeWithTag("source_PROPHETIC_AND_RESEARCH_chip").performClick()
-      composeTestRule.onNodeWithTag("confirm_reset_reload_themes_button").performClick()
-
-      composeTestRule.waitUntil(timeoutMillis = 5000L) {
-        Thread.sleep(20)
-        val after = runBlocking { studyRepo.getSessionById(firstUpcomingInitial.id) }
-        after != null && !vm.uiState.value.isUpdatingThemes &&
-          after.theme != firstUpcomingInitial.theme
-      }
-      composeTestRule.waitForIdle()
-
-      val replacedSession = runBlocking { studyRepo.getSessionById(firstUpcomingInitial.id) }!!
-      assertFalse(
-        "Le nouveau thème affiché doit être différent du programme initial",
-        initialSeedNormalized.contains(replacedSession.theme.trim().lowercase())
-      )
-
-      // 2. Rouvrir via le panneau Options -> Nouveaux thèmes / Réinitialiser et réinitialiser à l'initial
-      composeTestRule.onNodeWithTag("toggle_study_controls_button_${StudyProgramSeedData.PROFILE_FAMILY}")
-        .performClick()
-      composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithTag("reset_reload_themes_button_${StudyProgramSeedData.PROFILE_FAMILY}")
+      composeTestRule.onNodeWithTag("ai_program_generator_dialog").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("ai_scope_WEEK").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("ai_scope_MONTH").performScrollTo().performClick()
+      composeTestRule.onNodeWithTag("ai_scope_YEAR").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("ai_specific_needs_input")
         .performScrollTo()
-        .performClick()
-      composeTestRule.waitForIdle()
-
-      composeTestRule.onNodeWithTag("mode_reset_initial_themes_chip").performClick()
-      composeTestRule.onNodeWithTag("confirm_reset_reload_themes_button").performClick()
+        .performTextInput("Aider nos ados à aimer la lecture biblique")
+      composeTestRule.onNodeWithTag("clear_upcoming_themes_button").performScrollTo().performClick()
 
       composeTestRule.waitUntil(timeoutMillis = 5000L) {
         Thread.sleep(20)
-        val restored = runBlocking { studyRepo.getSessionById(firstUpcomingInitial.id) }
-        restored != null && !vm.uiState.value.isUpdatingThemes &&
-          restored.theme == firstUpcomingInitial.theme
+        !vm.uiState.value.isUpdatingThemes &&
+          (vm.uiState.value.currentWeekSession?.theme.isNullOrBlank())
       }
       composeTestRule.waitForIdle()
-
-      val restoredSession = runBlocking { studyRepo.getSessionById(firstUpcomingInitial.id) }!!
-      assertEquals(firstUpcomingInitial.theme, restoredSession.theme)
+      assertEquals("", vm.uiState.value.currentWeekSession?.theme.orEmpty())
     } finally {
+      testViewModelStore.clear()
       kotlinx.coroutines.Dispatchers.resetMain()
     }
   }
 
   @Test
-  fun testAllCatalogAndFreshThemesRespectFirestoreRuleLimits() = runBlocking {
-    val allEntries = com.example.data.local.StudyMaterialsCatalog.ALL_ENTRIES
-    assertTrue(allEntries.size >= 110)
+  @Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
+  fun testFourSituationsSettingsScreenUiAndPersistence() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    var savedService: com.example.data.remote.ServiceProfile? = null
+    var savedBibleDuration: com.example.data.local.BiblePlanDuration? = null
+    var savedComposition: Triple<String, com.example.data.remote.FamilyType, List<Int>>? = null
 
-    // 1. Vérifier que les entrées longues (Spiritualité, Conduite, Difficultés) restent <= 400 car.
-    // tout en conservant leur lien direct complet et intact.
-    val longTitles = listOf("Spiritualité", "Conduite", "Difficultés")
-    longTitles.forEach { targetTitle ->
-      val entry = allEntries.first { it.title == targetTitle }
-      val idea = entry.toStudyThemeIdea()
-      val compactArticle = StudyProgramSeedData.buildCompactChosenArticle(
-        title = idea.title,
-        materials = idea.materials,
-        sourceUrl = idea.sourceUrl,
-        maxLength = 400
-      )
-      assertTrue(
-        "chosenArticle pour '$targetTitle' doit être <= 400 car. (actuel=${compactArticle.length})",
-        compactArticle.length <= 400
-      )
-      assertTrue(
-        "Le lien direct complet pour '$targetTitle' doit être préservé intact",
-        compactArticle.endsWith(idea.sourceUrl) && idea.sourceUrl.startsWith("https://")
-      )
-    }
-
-    // 2. Vérifier chaque entrée du catalogue + chaque rotation/source de nouveaux thèmes
-    val studyRepo = StudyProgramRepository(studyDao, customThemeDao = db.customStudyThemeDao())
-    studyRepo.ensureHorizonSeeded()
-    val currentMonthIdx = StudyProgramSeedData.getMonthIndex(
-      java.util.Calendar.getInstance().get(java.util.Calendar.YEAR),
-      java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)
-    ).coerceAtLeast(0)
-
-    for (source in com.example.data.local.StudyThemePoolSource.entries) {
-      val updated = studyRepo.loadNewDifferentThemes(
-        profileType = StudyProgramSeedData.PROFILE_FAMILY,
-        familyTypeCode = "couple_with_children",
-        childrenAges = listOf(4, 9, 14),
-        source = source,
-        rotationSeed = source.ordinal + 1,
-        includePastAndCompleted = true,
-        keepExistingNotes = true,
-        currentMonthIndex = currentMonthIdx
-      )
-      assertTrue("Des séances doivent être mises à jour pour ${source.name}", updated.isNotEmpty())
-      updated.forEach { s ->
-        assertTrue("monthIndex hors limites pour ${s.id}", s.monthIndex in 0..600)
-        assertTrue("week hors limites pour ${s.id}", s.week in 1..5)
-        assertTrue("monthName invalide pour ${s.id}", s.monthName.length in 1..60)
-        assertTrue("mondayDateIso invalide pour ${s.id}", s.mondayDateIso.length in 8..20)
-        assertTrue("mondayDateShortFr invalide pour ${s.id}", s.mondayDateShortFr.length in 1..30)
-        assertTrue("objective invalide pour ${s.id}: '${s.objective}'", s.objective.length in 1..80)
-        assertTrue("theme invalide pour ${s.id}: '${s.theme}'", s.theme.length in 1..200)
-        assertTrue("references > 300 pour ${s.id}: ${s.references.length}", s.references.length <= 300)
-        assertTrue("chosenArticle > 400 pour ${s.id}: ${s.chosenArticle.length}", s.chosenArticle.length <= 400)
-        assertTrue("notes > 4000 pour ${s.id}: ${s.notes.length}", s.notes.length <= 4000)
+    composeTestRule.setContent {
+      com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+        com.example.ui.adaptive.AdaptiveWindowProvider {
+          com.example.ui.auth.FamilyProfileConfigScreen(
+            userProfile = com.example.data.remote.UserProfileDoc(
+              id = "u1",
+              userId = "u1",
+              displayName = "Test",
+              familyType = com.example.data.remote.FamilyType.COUPLE.code,
+              serviceProfile = com.example.data.remote.ServiceProfile.PUBLISHER.code
+            ),
+            familyHousehold = com.example.data.remote.FamilyHouseholdDoc(
+              id = "FAM_TEST",
+              ownerId = "u1",
+              familyName = "Foyer Test"
+            ),
+            isAdmin = false,
+            isSaving = false,
+            onNavigateBack = {},
+            onSaveComposition = { name, type, ages ->
+              savedComposition = Triple(name, type, ages)
+            },
+            onOpenAdminModeration = {},
+            onSignOut = {},
+            onSaveServiceProfile = { savedService = it },
+            onSaveBiblePlanConfig = { dur, _, _ -> savedBibleDuration = dur }
+          )
+        }
       }
     }
+
+    composeTestRule.onNodeWithTag("settings_situation_family_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("family_duration_chip_90").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("family_focus_topics_input").performScrollTo().performTextInput("Qualités chrétiennes")
+
+    composeTestRule.onNodeWithTag("settings_situation_personal_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("personal_duration_chip_75").performScrollTo().performClick()
+
+    composeTestRule.onNodeWithTag("settings_situation_bible_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("settings_bible_duration_6_months").performScrollTo().performClick()
+
+    composeTestRule.onNodeWithTag("settings_service_profile_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("save_family_profile_config_button").performScrollTo().performClick()
+    composeTestRule.waitForIdle()
+
+    val savedPrefs = com.example.data.local.UserSituationPreferences.loadConfig(context)
+    assertEquals(90, savedPrefs.familySessionDurationMinutes)
+    assertEquals("Qualités chrétiennes", savedPrefs.familyFocusTopics)
+    assertEquals(75, savedPrefs.personalSessionDurationMinutes)
+    assertNotNull(savedComposition)
+    assertEquals(com.example.data.local.BiblePlanDuration.SIX_MONTHS, savedBibleDuration)
+  }
+
+  @Test
+  fun testTrilingualLocalizationAndLanguageSwitcher() = runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    try {
+      com.example.i18n.LanguagePreferences.setLanguage(context, com.example.i18n.AppLanguage.ENGLISH)
+      assertEquals(com.example.i18n.AppLanguage.ENGLISH, com.example.i18n.LanguagePreferences.currentLanguage)
+      assertEquals(
+        "Genesis",
+        com.example.i18n.BibleLocalization.translateBook("Genèse", com.example.i18n.AppLanguage.ENGLISH)
+      )
+      assertEquals(
+        "Génesis",
+        com.example.i18n.BibleLocalization.translateBook("Genèse", com.example.i18n.AppLanguage.SPANISH)
+      )
+      assertEquals(
+        "January 2026",
+        com.example.i18n.AppDateLocalization.formatMonthYear(2026, 0, com.example.i18n.AppLanguage.ENGLISH)
+      )
+      assertEquals(
+        "Enero 2026",
+        com.example.i18n.AppDateLocalization.formatMonthYear(2026, 0, com.example.i18n.AppLanguage.SPANISH)
+      )
+      assertEquals(
+        "Knowing Jehovah",
+        com.example.i18n.StudyContentLocalization.translateObjective("Connaître Jéhovah", com.example.i18n.AppLanguage.ENGLISH)
+      )
+      assertEquals(
+        "Conocer a Jehová",
+        com.example.i18n.StudyContentLocalization.translateObjective("Connaître Jéhovah", com.example.i18n.AppLanguage.SPANISH)
+      )
+      assertTrue(
+        JwOrgContentService.buildSearchUrl("prayer", com.example.i18n.AppLanguage.ENGLISH)
+          .startsWith("https://www.jw.org/en/search/")
+      )
+      assertTrue(
+        JwOrgContentService.wolHomeUrl(com.example.i18n.AppLanguage.SPANISH)
+          .startsWith("https://wol.jw.org/es/wol/h/")
+      )
+      assertEquals(
+        "Regular Pioneer (50h)",
+        com.example.data.remote.ServiceProfile.REGULAR_50.localizedLabel(com.example.i18n.AppLanguage.ENGLISH)
+      )
+      assertEquals(
+        "Precursor regular (50h)",
+        com.example.data.remote.ServiceProfile.REGULAR_50.localizedLabel(com.example.i18n.AppLanguage.SPANISH)
+      )
+      assertEquals(
+        "Regular Pioneer",
+        com.example.data.remote.ServiceProfileCategory.REGULAR_PIONEER.localizedLabel(com.example.i18n.AppLanguage.ENGLISH)
+      )
+      val backupStats = com.example.utils.BackupContentStats(
+        bibleCompletedCount = 12,
+        bibleTotalCount = 364,
+        studyCompletedCount = 4,
+        studyTotalCount = 56,
+        customThemesCount = 2,
+        serviceLogsCount = 3,
+        totalNotesCount = 5
+      )
+      assertTrue(backupStats.shortSummary(com.example.i18n.AppLanguage.ENGLISH).contains("Studies 4/56"))
+      assertTrue(backupStats.shortSummary(com.example.i18n.AppLanguage.SPANISH).contains("Estudios 4/56"))
+    } finally {
+      com.example.i18n.LanguagePreferences.setLanguage(context, com.example.i18n.AppLanguage.FRENCH)
+    }
+  }
+
+  @Test
+  fun testGoogleCalendarBidirectionalSyncIdempotencyAndExternalEvents() = runBlocking {
+    val tz = java.util.TimeZone.getTimeZone("Europe/Paris")
+    val cal = java.util.Calendar.getInstance(tz, java.util.Locale.US).apply {
+      set(2026, java.util.Calendar.DECEMBER, 16, 10, 0, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }
+
+    val storedEvents = linkedMapOf<String, com.example.calendar.GoogleCalendarEventDto>()
+    var insertCalls = 0
+    var patchCalls = 0
+
+    // Seed an external timed event and an all-day event in Google Calendar
+    storedEvents["ext_meeting"] = com.example.calendar.GoogleCalendarEventDto(
+      id = "ext_meeting",
+      summary = "Réunion de semaine",
+      description = "Salle du Royaume",
+      location = "Lyon Centre",
+      status = "confirmed",
+      htmlLink = "https://calendar.google.com/event?eid=ext_meeting",
+      start = com.example.calendar.GoogleCalendarDateTimeDto(
+        dateTime = "2026-12-16T19:00:00+01:00",
+        timeZone = "Europe/Paris"
+      ),
+      end = com.example.calendar.GoogleCalendarDateTimeDto(
+        dateTime = "2026-12-16T20:45:00+01:00",
+        timeZone = "Europe/Paris"
+      )
+    )
+    storedEvents["ext_allday"] = com.example.calendar.GoogleCalendarEventDto(
+      id = "ext_allday",
+      summary = "Assemblée régionale",
+      status = "confirmed",
+      start = com.example.calendar.GoogleCalendarDateTimeDto(date = "2026-12-19"),
+      end = com.example.calendar.GoogleCalendarDateTimeDto(date = "2026-12-20")
+    )
+
+    val fakeApi = object : com.example.calendar.GoogleCalendarApiService {
+      override suspend fun listPrimaryEvents(
+        authorization: String,
+        timeMin: String,
+        timeMax: String,
+        singleEvents: Boolean,
+        orderBy: String,
+        maxResults: Int,
+        pageToken: String?
+      ): com.example.calendar.GoogleCalendarEventsResponse {
+        assertEquals("Bearer tok_test_123", authorization)
+        return com.example.calendar.GoogleCalendarEventsResponse(
+          items = storedEvents.values.toList(),
+          nextPageToken = null
+        )
+      }
+
+      override suspend fun insertEvent(
+        authorization: String,
+        body: com.example.calendar.GoogleCalendarEventWriteRequest
+      ): com.example.calendar.GoogleCalendarEventDto {
+        insertCalls++
+        val newId = "app_ev_$insertCalls"
+        val dto = com.example.calendar.GoogleCalendarEventDto(
+          id = newId,
+          summary = body.summary,
+          description = body.description,
+          location = body.location,
+          status = "confirmed",
+          start = body.start,
+          end = body.end,
+          extendedProperties = body.extendedProperties
+        )
+        storedEvents[newId] = dto
+        return dto
+      }
+
+      override suspend fun patchEvent(
+        authorization: String,
+        eventId: String,
+        body: com.example.calendar.GoogleCalendarEventWriteRequest
+      ): com.example.calendar.GoogleCalendarEventDto {
+        patchCalls++
+        val dto = com.example.calendar.GoogleCalendarEventDto(
+          id = eventId,
+          summary = body.summary,
+          description = body.description,
+          location = body.location,
+          status = "confirmed",
+          start = body.start,
+          end = body.end,
+          extendedProperties = body.extendedProperties
+        )
+        storedEvents[eventId] = dto
+        return dto
+      }
+
+      override suspend fun deleteEvent(
+        authorization: String,
+        eventId: String
+      ): retrofit2.Response<Unit> {
+        storedEvents.remove(eventId)
+        return retrofit2.Response.success(Unit)
+      }
+    }
+
+    val syncRepo = com.example.calendar.GoogleCalendarSyncRepository(api = fakeApi)
+    val syncCfg = com.example.calendar.GoogleCalendarSyncConfig(
+      isConnected = true,
+      syncFamilyWorship = true,
+      syncPersonalStudy = true,
+      syncBibleReading = true
+    )
+    val scheduleCfg = com.example.calendar.GoogleCalendarScheduleConfig(
+      familyHour = 19,
+      familyMinute = 30,
+      familyDurationMin = 60,
+      personalHour = 18,
+      personalMinute = 0,
+      personalDurationMin = 30,
+      bibleHour = 8,
+      bibleMinute = 0,
+      bibleDurationMin = 20
+    )
+
+    val famSession = com.example.data.local.StudySessionEntity(
+      id = "family_11_3",
+      profileType = StudyProgramSeedData.PROFILE_FAMILY,
+      monthIndex = 11,
+      year = 2026,
+      month = 11,
+      monthName = "Décembre 2026",
+      week = 3,
+      mondayDateShortFr = "14 déc.",
+      mondayDateIso = "2026-12-14",
+      objective = "Connaître Jéhovah",
+      theme = "La bonté de Jéhovah",
+      references = "Psaume 145:8, 9",
+      chosenArticle = "",
+      notes = "",
+      isCompleted = false
+    )
+    val persSession = com.example.data.local.StudySessionEntity(
+      id = "personal_11_3",
+      profileType = StudyProgramSeedData.PROFILE_PERSONAL,
+      monthIndex = 11,
+      year = 2026,
+      month = 11,
+      monthName = "Décembre 2026",
+      week = 3,
+      mondayDateShortFr = "14 déc.",
+      mondayDateIso = "2026-12-15",
+      objective = "Vie chrétienne",
+      theme = "Cultiver l'humilité",
+      references = "Michée 6:8",
+      chosenArticle = "",
+      notes = "",
+      isCompleted = false
+    )
+    val bibleEntity = BibleReadingSeedData.initialReadings.first()
+    val bibleItem = com.example.ui.bible.BibleReadingItem(
+      entity = bibleEntity,
+      scheduledDateIso = "2026-12-16",
+      scheduledDateStr = "16 déc.",
+      isToday = true,
+      isPast = false,
+      dayStatus = ReadingDayStatus.TODAY,
+      planPosition = 1,
+      displayBook = bibleEntity.book,
+      displayChapters = bibleEntity.chapters,
+      portionKey = "1_1_1",
+      isCompletedForPlan = false
+    )
+
+    // 1. Premier cycle de synchronisation : crée les 3 événements app + importe les 2 externes
+    val firstResult = syncRepo.syncWithGoogleCalendar(
+      accessToken = "tok_test_123",
+      displayYear = 2026,
+      displayMonthZero = java.util.Calendar.DECEMBER,
+      syncConfig = syncCfg,
+      scheduleConfig = scheduleCfg,
+      familySessions = listOf(famSession),
+      personalSessions = listOf(persSession),
+      bibleReadings = listOf(bibleItem),
+      lang = com.example.i18n.AppLanguage.FRENCH,
+      pushChanges = true,
+      tz = tz,
+      nowMillis = cal.timeInMillis
+    )
+    assertEquals(3, firstResult.createdCount)
+    assertEquals(0, firstResult.updatedCount)
+    assertEquals(0, firstResult.unchangedCount)
+    assertEquals(2, firstResult.externalCount)
+    assertEquals(3, insertCalls)
+    assertEquals(0, patchCalls)
+    assertEquals("Réunion de semaine", firstResult.externalEventsByDate["2026-12-16"]?.first()?.title)
+    assertEquals("19h00 – 20h45", firstResult.externalEventsByDate["2026-12-16"]?.first()?.timeRangeLabel)
+    assertEquals("Assemblée régionale", firstResult.externalEventsByDate["2026-12-19"]?.first()?.title)
+    assertTrue(firstResult.externalEventsByDate["2026-12-19"]?.first()?.isAllDay == true)
+
+    // 2. Deuxième cycle sans changement : idempotent (0 insert, 0 patch, 3 inchangés)
+    val secondResult = syncRepo.syncWithGoogleCalendar(
+      accessToken = "tok_test_123",
+      displayYear = 2026,
+      displayMonthZero = java.util.Calendar.DECEMBER,
+      syncConfig = syncCfg,
+      scheduleConfig = scheduleCfg,
+      familySessions = listOf(famSession),
+      personalSessions = listOf(persSession),
+      bibleReadings = listOf(bibleItem),
+      lang = com.example.i18n.AppLanguage.FRENCH,
+      pushChanges = true,
+      tz = tz,
+      nowMillis = cal.timeInMillis
+    )
+    assertEquals(0, secondResult.createdCount)
+    assertEquals(0, secondResult.updatedCount)
+    assertEquals(3, secondResult.unchangedCount)
+    assertEquals(3, insertCalls)
+    assertEquals(0, patchCalls)
+
+    // 3. Troisième cycle après complétion de la lecture biblique : seul cet événement est mis à jour via PATCH
+    val thirdResult = syncRepo.syncWithGoogleCalendar(
+      accessToken = "tok_test_123",
+      displayYear = 2026,
+      displayMonthZero = java.util.Calendar.DECEMBER,
+      syncConfig = syncCfg,
+      scheduleConfig = scheduleCfg,
+      familySessions = listOf(famSession),
+      personalSessions = listOf(persSession),
+      bibleReadings = listOf(bibleItem.copy(isCompletedForPlan = true)),
+      lang = com.example.i18n.AppLanguage.FRENCH,
+      pushChanges = true,
+      tz = tz,
+      nowMillis = cal.timeInMillis
+    )
+    assertEquals(0, thirdResult.createdCount)
+    assertEquals(1, thirdResult.updatedCount)
+    assertEquals(2, thirdResult.unchangedCount)
+    assertEquals(1, patchCalls)
+    assertTrue(storedEvents.values.any { it.summary?.startsWith("✓ Lecture biblique") == true })
+  }
+
+  @Test
+  fun testAgendaGoogleCalendarSyncCardAndDayEventsUi() {
+    var connectClicks = 0
+    var state by mutableStateOf(
+      com.example.calendar.GoogleCalendarAgendaUiState(
+        isConnected = false,
+        syncFamilyWorship = true,
+        syncPersonalStudy = true,
+        syncBibleReading = true,
+        autoSyncEnabled = true
+      )
+    )
+    val sampleEvent = com.example.calendar.SyncedGoogleCalendarEvent(
+      id = "ev1",
+      title = "Réunion de semaine",
+      description = "Salle du Royaume",
+      location = "Paris",
+      dateIso = "2026-12-16",
+      timeRangeLabel = "19h00 – 20h45",
+      isAllDay = false,
+      htmlLink = "https://calendar.google.com/event?eid=ev1"
+    )
+
+    composeTestRule.setContent {
+      com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+        androidx.compose.foundation.layout.Column(
+          modifier = Modifier.verticalScroll(rememberScrollState())
+        ) {
+          com.example.ui.agenda.GoogleCalendarSyncBannerCard(
+            state = state,
+            onConnectOrSyncClick = { connectClicks++ },
+            onToggleAutoSync = { state = state.copy(autoSyncEnabled = it) },
+            onToggleSyncFamily = { state = state.copy(syncFamilyWorship = it) },
+            onToggleSyncPersonal = { state = state.copy(syncPersonalStudy = it) },
+            onToggleSyncBible = { state = state.copy(syncBibleReading = it) },
+            onDisconnect = { state = state.copy(isConnected = false) },
+            onDismissMessages = { state = state.copy(statusMessage = null, errorMessage = null) }
+          )
+          com.example.ui.agenda.GoogleCalendarDayEventsSection(
+            isConnected = state.isConnected,
+            dayEvents = if (state.isConnected) listOf(sampleEvent) else emptyList()
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithTag("google_calendar_sync_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("gcal_connect_sync_button").assertTextContains("Connecter Google Agenda")
+    composeTestRule.onNodeWithTag("gcal_connect_sync_button").performClick()
+    assertEquals(1, connectClicks)
+
+    // Ouvrir les options et basculer un filtre
+    composeTestRule.onNodeWithTag("gcal_options_toggle").performClick()
+    composeTestRule.onNodeWithTag("gcal_filter_family").performScrollTo().assertIsDisplayed().performClick()
+    assertFalse(state.syncFamilyWorship)
+    composeTestRule.onNodeWithTag("gcal_autosync_switch").performScrollTo().assertIsDisplayed()
+
+    // Passer à l'état connecté avec événement Google Agenda affiché
+    state = state.copy(
+      isConnected = true,
+      lastSyncedAtMillis = System.currentTimeMillis(),
+      lastImportedCount = 1,
+      statusMessage = "Google Agenda synchronisé"
+    )
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("gcal_connect_sync_button").assertTextContains("Synchroniser")
+    composeTestRule.onNodeWithText("Réunion de semaine").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("19h00 – 20h45").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("gcal_disconnect_button").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun testContextFindActivityUnwrapping() {
+    val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java)
+    val activity = controller.get()
+    val wrappedOnce = android.content.ContextWrapper(activity)
+    val wrappedTwice = android.content.ContextWrapper(wrappedOnce)
+
+    assertEquals(activity, wrappedTwice.findActivity())
+    val appCtx = ApplicationProvider.getApplicationContext<Context>()
+    assertNull(appCtx.findActivity())
+  }
+
+  @Test
+  fun testAuthManagerCancellationDiagnostics() {
+    // Rejet instantané (<350ms) sans UI -> doit remonter un message explicite
+    val instantMsg = com.example.data.remote.AuthManager.classifyCancellationDiagnostic(
+      elapsedMs = 45L,
+      rawMessage = "activity is cancelled by the user."
+    )
+    assertNotNull(instantMsg)
+
+    // Blocage Google Play Services -> doit remonter un message explicite même > 350ms
+    val blockedMsg = com.example.data.remote.AuthManager.classifyCancellationDiagnostic(
+      elapsedMs = 800L,
+      rawMessage = "Caller has been temporarily blocked due to too many canceled sign-in prompts."
+    )
+    assertNotNull(blockedMsg)
+
+    // Fermeture volontaire par l'utilisateur après affichage (>350ms) -> pas d'erreur immédiate
+    val userCancelMsg = com.example.data.remote.AuthManager.classifyCancellationDiagnostic(
+      elapsedMs = 1400L,
+      rawMessage = "activity is cancelled by the user."
+    )
+    assertNull(userCancelMsg)
+  }
+
+  @Test
+  fun testSignInScreenErrorBannerAndClick() {
+    var errorState by mutableStateOf<String?>("Erreur de configuration SHA-1")
+    var signInClicks = 0
+
+    composeTestRule.setContent {
+      com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+        com.example.ui.auth.SignInScreen(
+          isSigningIn = false,
+          errorMessage = errorState,
+          onGoogleSignInClick = { signInClicks++ },
+          onDismissError = { errorState = null }
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("signin_error_banner").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Erreur de configuration SHA-1").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("google_sign_in_button").performScrollTo().performClick()
+    assertEquals(1, signInClicks)
+
+    composeTestRule.onNodeWithTag("signin_theme_toggle_button").assertIsDisplayed()
   }
 }
+
 

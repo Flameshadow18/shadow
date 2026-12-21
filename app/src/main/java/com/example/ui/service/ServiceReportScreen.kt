@@ -90,6 +90,9 @@ import com.example.data.local.ServiceReportDraftEntity
 import com.example.data.remote.ServiceActivityType
 import com.example.data.remote.ServiceLogDoc
 import com.example.data.remote.ServiceProfile
+import com.example.i18n.L
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.txt
 import com.example.ui.adaptive.AdaptiveWidthClass
 import com.example.ui.adaptive.LocalAdaptiveWindowInfo
 import com.example.ui.adaptive.desktopPointerHover
@@ -104,6 +107,7 @@ fun ServiceReportScreen(
     viewModel: ServiceReportViewModel,
     modifier: Modifier = Modifier
 ) {
+    val appLanguage = LocalAppLanguage.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val adaptiveInfo = LocalAdaptiveWindowInfo.current
@@ -153,7 +157,10 @@ fun ServiceReportScreen(
                     .desktopPointerHover()
                     .testTag("add_service_hours_fab")
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Ajouter des heures")
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = L("Ajouter des heures", "Add hours", "Añadir horas")
+                )
             }
         }
     ) { innerPadding ->
@@ -208,7 +215,7 @@ fun ServiceReportScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Rapport de service",
+                                        text = L("Rapport de service", "Field Service Report", "Informe de servicio"),
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.ExtraBold
                                     )
@@ -221,7 +228,11 @@ fun ServiceReportScreen(
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "Strictement privé • Visible uniquement par vous",
+                                            text = L(
+                                                "Strictement privé • Visible uniquement par vous",
+                                                "Strictly private • Visible only to you",
+                                                "Estrictamente privado • Solo visible para ti"
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.tertiary,
                                             fontWeight = FontWeight.SemiBold
@@ -240,7 +251,7 @@ fun ServiceReportScreen(
                             ) {
                                 Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Profil", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(L("Profil", "Profile", "Perfil"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
 
@@ -257,7 +268,10 @@ fun ServiceReportScreen(
                                     onClick = { viewModel.previousMonth() },
                                     modifier = Modifier.desktopPointerHover()
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Mois précédent")
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                        contentDescription = L("Mois précédent", "Previous month", "Mes anterior")
+                                    )
                                 }
                                 Text(
                                     text = uiState.monthLabelFr,
@@ -268,7 +282,10 @@ fun ServiceReportScreen(
                                     onClick = { viewModel.nextMonth() },
                                     modifier = Modifier.desktopPointerHover()
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Mois suivant")
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = L("Mois suivant", "Next month", "Mes siguiente")
+                                    )
                                 }
                             }
 
@@ -282,7 +299,7 @@ fun ServiceReportScreen(
                             ) {
                                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Envoyer", fontSize = 12.sp)
+                                Text(L("Envoyer", "Send", "Enviar"), fontSize = 12.sp)
                             }
                         }
                     }
@@ -355,7 +372,11 @@ fun ServiceReportScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Historique du mois (${uiState.monthLogs.size})",
+                                    text = L(
+                                        "Historique du mois (${uiState.monthLogs.size})",
+                                        "Monthly History (${uiState.monthLogs.size})",
+                                        "Historial del mes (${uiState.monthLogs.size})"
+                                    ),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -369,7 +390,7 @@ fun ServiceReportScreen(
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Ajouter")
+                                    Text(L("Ajouter", "Add", "Añadir"))
                                 }
                             }
                         }
@@ -447,7 +468,11 @@ fun ServiceReportScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Historique du mois (${uiState.monthLogs.size})",
+                                text = L(
+                                    "Historique du mois (${uiState.monthLogs.size})",
+                                    "Monthly History (${uiState.monthLogs.size})",
+                                    "Historial del mes (${uiState.monthLogs.size})"
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -460,7 +485,7 @@ fun ServiceReportScreen(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Ajouter")
+                                Text(L("Ajouter", "Add", "Añadir"))
                             }
                         }
                     }
@@ -540,10 +565,14 @@ fun ServiceReportScreen(
     if (showReportPreviewDialog) {
         MonthlyReportPreviewDialog(
             uiState = uiState,
-            reportTextBuilder = { studies -> viewModel.buildMonthlyReportText(studies) },
+            reportTextBuilder = { studies -> viewModel.buildMonthlyReportText(studies, appLanguage) },
             onUpdateBibleStudiesCount = { viewModel.updateBibleStudiesCount(it) },
             onCopy = { text ->
-                NotesExportAndShareHelper.copyToClipboard(context, "Rapport de prédication", text)
+                NotesExportAndShareHelper.copyToClipboard(
+                    context,
+                    txt("Rapport de prédication", "Field Service Report", "Informe de servicio", appLanguage),
+                    text
+                )
             },
             onShare = { text ->
                 NotesExportAndShareHelper.shareTextMessage(context, text, null)
@@ -559,6 +588,7 @@ private fun ServiceDraftRecoveryBanner(
     onResume: () -> Unit,
     onDiscard: () -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val activity = remember(draft.activityTypeName) {
         ServiceActivityType.entries.firstOrNull { it.name == draft.activityTypeName }
             ?: ServiceActivityType.PREDICATION
@@ -594,14 +624,18 @@ private fun ServiceDraftRecoveryBanner(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Saisie en cours sauvegardée automatiquement",
+                        text = L(
+                            "Saisie en cours sauvegardée automatiquement",
+                            "In-progress entry saved automatically",
+                            "Entrada en curso guardada automáticamente"
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = buildString {
-                            append("${activity.labelFr} · ${ServiceReportViewModel.formatMinutesFr(totalMinutes)} · ${draft.dateIso}")
+                            append("${activity.localizedLabel(appLanguage)} · ${ServiceReportViewModel.formatMinutes(totalMinutes, appLanguage)} · ${draft.dateIso}")
                             if (notePreview.isNotBlank()) {
                                 append(" — « $notePreview »")
                             }
@@ -623,7 +657,7 @@ private fun ServiceDraftRecoveryBanner(
                     onClick = onDiscard,
                     modifier = Modifier.testTag("discard_service_draft_button")
                 ) {
-                    Text("Ignorer")
+                    Text(L("Ignorer", "Discard", "Descartar"))
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Button(
@@ -632,7 +666,7 @@ private fun ServiceDraftRecoveryBanner(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier.testTag("resume_service_draft_button")
                 ) {
-                    Text("Reprendre", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(L("Reprendre", "Resume", "Reanudar"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -671,7 +705,11 @@ private fun ServicePendingSyncBanner(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "$pendingCount saisie(s) en sécurité dans Room (synchro cloud en attente)",
+                    text = L(
+                        "$pendingCount saisie(s) en sécurité dans Room (synchro cloud en attente)",
+                        "$pendingCount entry/entries safely stored locally (cloud sync pending)",
+                        "$pendingCount registro(s) guardado(s) localmente (sincronización pendiente)"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -683,7 +721,7 @@ private fun ServicePendingSyncBanner(
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Synchroniser", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(L("Synchroniser", "Sync", "Sincronizar"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -710,12 +748,20 @@ private fun ServiceMonthEmptyCard(monthLabelFr: String) {
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Aucune heure enregistrée pour $monthLabelFr",
+                text = L(
+                    "Aucune heure enregistrée pour $monthLabelFr",
+                    "No hours recorded for $monthLabelFr",
+                    "No hay horas registradas para $monthLabelFr"
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "Appuyez sur + pour renseigner vos heures (Prédication, CLH, LDC, Formation ou Autres).",
+                text = L(
+                    "Appuyez sur + pour renseigner vos heures (Prédication, CLH, LDC, Formation ou Autres).",
+                    "Tap + to log your hours (Ministry, HLC, LDC, Training, or Other).",
+                    "Toca + para registrar tus horas (Predicación, CEH, LDC, Capacitación u Otros)."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -728,6 +774,10 @@ private fun ServiceLogRow(
     log: ServiceLogDoc,
     onDelete: () -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
+    val activityLabel = remember(log.activityType, appLanguage) {
+        ServiceActivityType.fromLabel(log.activityType).localizedLabel(appLanguage)
+    }
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -748,7 +798,7 @@ private fun ServiceLogRow(
                         color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
-                            text = log.activityType,
+                            text = activityLabel,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
@@ -774,7 +824,7 @@ private fun ServiceLogRow(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = ServiceReportViewModel.formatMinutesFr(log.minutes),
+                    text = ServiceReportViewModel.formatMinutes(log.minutes, appLanguage),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.primary
@@ -782,7 +832,7 @@ private fun ServiceLogRow(
                 IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = "Supprimer cette entrée",
+                        contentDescription = L("Supprimer cette entrée", "Delete this entry", "Eliminar este registro"),
                         tint = MaterialTheme.colorScheme.error
                     )
                 }
@@ -812,6 +862,7 @@ private fun AddServiceHourDialog(
     onResetDraft: () -> Unit,
     onSave: (String, ServiceActivityType, Int, Int, String) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val usableDraft = remember(initialDraft) {
         initialDraft?.takeIf { it.hasUserEdits }
     }
@@ -876,7 +927,7 @@ private fun AddServiceHourDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Enregistrer mes heures",
+                    text = L("Enregistrer mes heures", "Log My Hours", "Registrar mis horas"),
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
@@ -894,7 +945,11 @@ private fun AddServiceHourDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Fermer en conservant le brouillon"
+                        contentDescription = L(
+                            "Fermer en conservant le brouillon",
+                            "Close and keep draft",
+                            "Cerrar y conservar el borrador"
+                        )
                     )
                 }
             }
@@ -950,10 +1005,22 @@ private fun AddServiceHourDialog(
                             Text(
                                 text = when {
                                     wasRestoredFromInterruption && hasUserEdits ->
-                                        "Brouillon restauré après interruption (Room)"
+                                        L(
+                                            "Brouillon restauré après interruption (Room)",
+                                            "Draft restored after interruption (local)",
+                                            "Borrador restaurado tras interrupción (local)"
+                                        )
                                     hasUserEdits || isDraftPersistedInRoom ->
-                                        "Sauvegardé automatiquement dans Room"
-                                    else -> "Sauvegarde auto Room active"
+                                        L(
+                                            "Sauvegardé automatiquement dans Room",
+                                            "Auto-saved locally",
+                                            "Guardado automáticamente en local"
+                                        )
+                                    else -> L(
+                                        "Sauvegarde auto Room active",
+                                        "Local auto-save active",
+                                        "Guardado automático activo"
+                                    )
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
@@ -978,14 +1045,18 @@ private fun AddServiceHourDialog(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                 modifier = Modifier.testTag("reset_service_draft_button")
                             ) {
-                                Text("Réinitialiser", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    L("Réinitialiser", "Reset", "Restablecer"),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
                 }
 
                 Text(
-                    text = "Activité :",
+                    text = L("Activité :", "Activity:", "Actividad:"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -1001,14 +1072,14 @@ private fun AddServiceHourDialog(
                                 hasUserEdits = true
                                 onAutoSaveDraft(dateIso, act, hours, minutes, note, true, true)
                             },
-                            label = { Text(act.labelFr, fontSize = 12.sp) },
+                            label = { Text(act.localizedLabel(appLanguage), fontSize = 12.sp) },
                             modifier = Modifier.testTag("activity_chip_${act.labelFr}")
                         )
                     }
                 }
 
                 Text(
-                    text = "Durée :",
+                    text = L("Durée :", "Duration:", "Duración:"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -1024,7 +1095,7 @@ private fun AddServiceHourDialog(
                             hours = parsed
                             hasUserEdits = true
                         },
-                        label = { Text("Heures") },
+                        label = { Text(L("Heures", "Hours", "Horas")) },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
@@ -1037,7 +1108,7 @@ private fun AddServiceHourDialog(
                             minutes = parsed
                             hasUserEdits = true
                         },
-                        label = { Text("Minutes") },
+                        label = { Text(L("Minutes", "Minutes", "Minutos")) },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
@@ -1054,7 +1125,12 @@ private fun AddServiceHourDialog(
                                 hasUserEdits = true
                                 onAutoSaveDraft(dateIso, selectedActivity, hours, m, note, true, true)
                             },
-                            label = { Text("${m}min", fontSize = 11.sp) }
+                            label = {
+                                Text(
+                                    L("${m}min", "${m}m", "${m}min"),
+                                    fontSize = 11.sp
+                                )
+                            }
                         )
                     }
                 }
@@ -1065,7 +1141,7 @@ private fun AddServiceHourDialog(
                         dateIso = it
                         hasUserEdits = true
                     },
-                    label = { Text("Date (AAAA-MM-JJ)") },
+                    label = { Text(L("Date (AAAA-MM-JJ)", "Date (YYYY-MM-DD)", "Fecha (AAAA-MM-DD)")) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1078,7 +1154,15 @@ private fun AddServiceHourDialog(
                         note = it
                         hasUserEdits = true
                     },
-                    label = { Text("Note facultative (ex: porte-à-porte, réunion…)") },
+                    label = {
+                        Text(
+                            L(
+                                "Note facultative (ex: porte-à-porte, réunion…)",
+                                "Optional note (e.g. door-to-door, meeting…)",
+                                "Nota opcional (p. ej., de casa en casa, reunión…)"
+                            )
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("service_note_input")
@@ -1094,7 +1178,7 @@ private fun AddServiceHourDialog(
                 },
                 modifier = Modifier.testTag("save_service_log_button")
             ) {
-                Text("Enregistrer")
+                Text(L("Enregistrer", "Save", "Guardar"))
             }
         },
         dismissButton = {
@@ -1105,7 +1189,7 @@ private fun AddServiceHourDialog(
                 },
                 modifier = Modifier.testTag("cancel_service_log_button")
             ) {
-                Text("Annuler")
+                Text(L("Annuler", "Cancel", "Cancelar"))
             }
         }
     )
@@ -1117,10 +1201,14 @@ private fun ServiceProfilePickerDialog(
     onDismiss: () -> Unit,
     onSelectProfile: (ServiceProfile) -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Choisir mon profil de service", fontWeight = FontWeight.Bold)
+            Text(
+                L("Choisir mon profil de service", "Choose My Service Profile", "Elegir mi perfil de servicio"),
+                fontWeight = FontWeight.Bold
+            )
         },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1140,17 +1228,29 @@ private fun ServiceProfilePickerDialog(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = profile.labelFr,
+                                    text = profile.localizedLabel(appLanguage),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = if (profile.hasAnnualGoal) {
-                                        "Mensuel : ${profile.monthlyGoalHours}h · Annuel : ${profile.annualGoalHours}h"
+                                        L(
+                                            "Mensuel : ${profile.monthlyGoalHours}h · Annuel : ${profile.annualGoalHours}h",
+                                            "Monthly: ${profile.monthlyGoalHours}h · Annual: ${profile.annualGoalHours}h",
+                                            "Mensual: ${profile.monthlyGoalHours}h · Anual: ${profile.annualGoalHours}h"
+                                        )
                                     } else if (profile.monthlyGoalHours > 0) {
-                                        "Mensuel : ${profile.monthlyGoalHours}h · Pas d'objectif annuel"
+                                        L(
+                                            "Mensuel : ${profile.monthlyGoalHours}h · Pas d'objectif annuel",
+                                            "Monthly: ${profile.monthlyGoalHours}h · No annual goal",
+                                            "Mensual: ${profile.monthlyGoalHours}h · Sin meta anual"
+                                        )
                                     } else {
-                                        "Sans objectif mensuel ou annuel fixe"
+                                        L(
+                                            "Sans objectif mensuel ou annuel fixe",
+                                            "No fixed monthly or annual goal",
+                                            "Sin meta mensual ni anual fija"
+                                        )
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1167,7 +1267,7 @@ private fun ServiceProfilePickerDialog(
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fermer")
+                Text(L("Fermer", "Close", "Cerrar"))
             }
         }
     )
@@ -1182,9 +1282,10 @@ private fun MonthlyReportPreviewDialog(
     onShare: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val appLanguage = LocalAppLanguage.current
     val dashboard = uiState.dashboard
     var draftStudies by remember(uiState.bibleStudiesCount) { mutableIntStateOf(uiState.bibleStudiesCount) }
-    val previewText = remember(dashboard, draftStudies, uiState.monthLabelFr) {
+    val previewText = remember(dashboard, draftStudies, uiState.monthLabelFr, appLanguage) {
         reportTextBuilder(draftStudies)
     }
 
@@ -1192,7 +1293,11 @@ private fun MonthlyReportPreviewDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Envoyer le rapport · ${uiState.monthLabelFr}",
+                text = L(
+                    "Envoyer le rapport · ${uiState.monthLabelFr}",
+                    "Send Report · ${uiState.monthLabelFr}",
+                    "Enviar informe · ${uiState.monthLabelFr}"
+                ),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -1215,7 +1320,11 @@ private fun MonthlyReportPreviewDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Cours bibliques donnés",
+                            text = L(
+                                "Cours bibliques donnés",
+                                "Bible studies conducted",
+                                "Cursos bíblicos dirigidos"
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f)
@@ -1230,7 +1339,7 @@ private fun MonthlyReportPreviewDialog(
                                 enabled = draftStudies > 0,
                                 modifier = Modifier.testTag("dialog_bible_studies_decrease")
                             ) {
-                                Icon(Icons.Default.Remove, contentDescription = "Diminuer")
+                                Icon(Icons.Default.Remove, contentDescription = L("Diminuer", "Decrease", "Disminuir"))
                             }
                             Text(
                                 text = draftStudies.toString(),
@@ -1246,7 +1355,7 @@ private fun MonthlyReportPreviewDialog(
                                 },
                                 modifier = Modifier.testTag("dialog_bible_studies_increase")
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = "Augmenter")
+                                Icon(Icons.Default.Add, contentDescription = L("Augmenter", "Increase", "Aumentar"))
                             }
                         }
                     }
@@ -1254,11 +1363,22 @@ private fun MonthlyReportPreviewDialog(
 
                 // Règle des 55 heures si crédit d'heures présent
                 if (dashboard.rawCreditMinutes > 0) {
+                    val predStr = ServiceReportViewModel.formatReportHours(dashboard.predicationMinutes, appLanguage)
+                    val credStr = ServiceReportViewModel.formatReportHours(dashboard.validatedCreditMinutes, appLanguage)
+                    val rawCredStr = ServiceReportViewModel.formatReportHours(dashboard.rawCreditMinutes, appLanguage)
                     Text(
                         text = if (dashboard.isCreditCapped) {
-                            "Règle des 55h appliquée : Prédication (${ServiceReportViewModel.formatReportHoursFr(dashboard.predicationMinutes)}) + Crédit retenu (${ServiceReportViewModel.formatReportHoursFr(dashboard.validatedCreditMinutes)}) = 55h max (brut saisi : ${ServiceReportViewModel.formatReportHoursFr(dashboard.rawCreditMinutes)})."
+                            L(
+                                "Règle des 55h appliquée : Prédication ($predStr) + Crédit retenu ($credStr) = 55h max (brut saisi : $rawCredStr).",
+                                "55h rule applied: Ministry ($predStr) + Validated credit ($credStr) = 55h max (raw entered: $rawCredStr).",
+                                "Regla de 55h aplicada: Predicación ($predStr) + Crédito validado ($credStr) = 55h máx. (bruto: $rawCredStr)."
+                            )
                         } else {
-                            "Crédit d'heures inclus selon la règle max 55h cumulées (${ServiceReportViewModel.formatReportHoursFr(dashboard.predicationMinutes)} + ${ServiceReportViewModel.formatReportHoursFr(dashboard.validatedCreditMinutes)})."
+                            L(
+                                "Crédit d'heures inclus selon la règle max 55h cumulées ($predStr + $credStr).",
+                                "Hour credit included under the 55h combined cap ($predStr + $credStr).",
+                                "Crédito de horas incluido según el límite acumulado de 55h ($predStr + $credStr)."
+                            )
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (dashboard.isCreditCapped) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1292,7 +1412,7 @@ private fun MonthlyReportPreviewDialog(
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Copier")
+                    Text(L("Copier", "Copy", "Copiar"))
                 }
                 Button(
                     onClick = {
@@ -1303,13 +1423,13 @@ private fun MonthlyReportPreviewDialog(
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Partager")
+                    Text(L("Partager", "Share", "Compartir"))
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Fermer")
+                Text(L("Fermer", "Close", "Cerrar"))
             }
         }
     )

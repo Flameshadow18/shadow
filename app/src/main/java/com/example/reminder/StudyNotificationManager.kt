@@ -13,6 +13,10 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.local.AppDatabase
 import com.example.data.local.StudyProgramSeedData
+import com.example.i18n.AppLanguage
+import com.example.i18n.LanguagePreferences
+import com.example.i18n.StudyContentLocalization
+import com.example.i18n.txt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +35,12 @@ enum class StudyReminderFrequency(
     DAILY("daily", "Tous les jours"),
     WEEKDAYS("weekdays", "Lun – Ven"),
     CUSTOM("custom", "Jours choisis");
+
+    fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        DAILY -> txt(labelFr, "Every day", "Todos los días", lang)
+        WEEKDAYS -> txt(labelFr, "Mon – Fri", "Lun – Vie", lang)
+        CUSTOM -> txt(labelFr, "Custom days", "Días elegidos", lang)
+    }
 
     companion object {
         fun fromCode(code: String?): StudyReminderFrequency =
@@ -59,6 +69,21 @@ enum class StudyReminderType(
         channelName = "Sessions d'Étude individuelle",
         targetTabIndex = 1
     );
+
+    fun localizedChannelName(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
+        FAMILY_WORSHIP -> txt(
+            channelName,
+            "Family Worship Reminders",
+            "Recordatorios de Adoración en Familia",
+            lang
+        )
+        PERSONAL_STUDY -> txt(
+            channelName,
+            "Personal Study Sessions",
+            "Sesiones de Estudio Personal",
+            lang
+        )
+    }
 
     companion object {
         fun fromCode(code: String?): StudyReminderType =
@@ -217,20 +242,43 @@ class StudyNotificationManager(context: Context) {
         saveAndSchedule(StudyReminderType.PERSONAL_STUDY, cfg)
     }
 
-    fun getPersonalDailySummaryFr(): String {
+    fun getPersonalDailySummaryFr(lang: AppLanguage = LanguagePreferences.getLanguage(context)): String {
         val cfg = getConfig(StudyReminderType.PERSONAL_STUDY)
         if (!cfg.enabled) {
-            return "Définissez un rappel quotidien pour votre étude personnelle"
+            return txt(
+                "Définissez un rappel quotidien pour votre étude personnelle",
+                "Set a daily reminder for your personal study",
+                "Configura un recordatorio diario para tu estudio personal",
+                lang
+            )
         }
-        val timeStr = String.format(Locale.US, "%02dh%02d", cfg.hour, cfg.minute)
+        val timeStr = BibleReminderManager.formatTime(cfg.hour, cfg.minute, lang)
         val freqStr = when (cfg.frequency) {
-            StudyReminderFrequency.DAILY -> "Tous les jours"
-            StudyReminderFrequency.WEEKDAYS -> "Lun – Ven"
-            StudyReminderFrequency.CUSTOM -> "${cfg.effectiveDays().size} j/sem."
+            StudyReminderFrequency.DAILY -> StudyReminderFrequency.DAILY.localizedLabel(lang)
+            StudyReminderFrequency.WEEKDAYS -> StudyReminderFrequency.WEEKDAYS.localizedLabel(lang)
+            StudyReminderFrequency.CUSTOM -> txt(
+                "${cfg.effectiveDays().size} j/sem.",
+                "${cfg.effectiveDays().size} d/wk",
+                "${cfg.effectiveDays().size} d/sem.",
+                lang
+            )
         }
-        val leadStr = if (cfg.leadMinutes > 0) " · ${cfg.leadMinutes} min avant" else ""
+        val leadStr = if (cfg.leadMinutes > 0) {
+            txt(
+                " · ${cfg.leadMinutes} min avant",
+                " · ${cfg.leadMinutes} min before",
+                " · ${cfg.leadMinutes} min antes",
+                lang
+            )
+        } else {
+            ""
+        }
         val topicStr = if (cfg.focusTopic.isNotBlank()) " · ${cfg.focusTopic}" else ""
-        return "$freqStr à $timeStr (${cfg.dailyDurationMinutes} min)$leadStr$topicStr"
+        return when (lang) {
+            AppLanguage.FRENCH -> "$freqStr à $timeStr (${cfg.dailyDurationMinutes} min)$leadStr$topicStr"
+            AppLanguage.ENGLISH -> "$freqStr at $timeStr (${cfg.dailyDurationMinutes} min)$leadStr$topicStr"
+            AppLanguage.SPANISH -> "$freqStr a las $timeStr (${cfg.dailyDurationMinutes} min)$leadStr$topicStr"
+        }
     }
 
     fun computeNextTriggerMillis(
@@ -349,19 +397,30 @@ class StudyNotificationManager(context: Context) {
         type: StudyReminderType,
         onFinished: () -> Unit = {}
     ) {
+        val lang = LanguagePreferences.getLanguage(context)
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 type.channelId,
-                type.channelName,
+                type.localizedChannelName(lang),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = if (type == StudyReminderType.FAMILY_WORSHIP) {
-                    "Rappels locaux pour vos rendez-vous de Culte familial"
+                    txt(
+                        "Rappels locaux pour vos rendez-vous de Culte familial",
+                        "Local reminders for your Family Worship sessions",
+                        "Recordatorios locales para tus sesiones de Adoración en Familia",
+                        lang
+                    )
                 } else {
-                    "Rappels locaux pour vos sessions d'Étude biblique individuelle"
+                    txt(
+                        "Rappels locaux pour vos sessions d'Étude biblique individuelle",
+                        "Local reminders for your Personal Bible Study sessions",
+                        "Recordatorios locales para tus sesiones de Estudio Personal",
+                        lang
+                    )
                 }
                 enableVibration(true)
             }
@@ -379,20 +438,54 @@ class StudyNotificationManager(context: Context) {
                 }
 
                 val defaultTitle = if (type == StudyReminderType.FAMILY_WORSHIP) {
-                    "Rendez-vous Culte familial"
+                    txt(
+                        "Rendez-vous Culte familial",
+                        "Family Worship Reminder",
+                        "Cita de Adoración en Familia",
+                        lang
+                    )
                 } else if (cfg.frequency != StudyReminderFrequency.CUSTOM) {
-                    "Étude personnelle quotidienne (${cfg.dailyDurationMinutes} min)"
+                    txt(
+                        "Étude personnelle quotidienne (${cfg.dailyDurationMinutes} min)",
+                        "Daily Personal Study (${cfg.dailyDurationMinutes} min)",
+                        "Estudio personal diario (${cfg.dailyDurationMinutes} min)",
+                        lang
+                    )
                 } else {
-                    "Session d'Étude biblique (${cfg.dailyDurationMinutes} min)"
+                    txt(
+                        "Session d'Étude biblique (${cfg.dailyDurationMinutes} min)",
+                        "Bible Study Session (${cfg.dailyDurationMinutes} min)",
+                        "Sesión de Estudio Bíblico (${cfg.dailyDurationMinutes} min)",
+                        lang
+                    )
                 }
 
                 var bodyText = if (type == StudyReminderType.FAMILY_WORSHIP) {
-                    "C'est bientôt l'heure de votre Culte familial ! Préparez votre séance ensemble."
+                    txt(
+                        "C'est bientôt l'heure de votre Culte familial ! Préparez votre séance ensemble.",
+                        "It's almost time for Family Worship! Get ready to study together.",
+                        "¡Ya casi es hora de tu Adoración en Familia! Preparen la sesión juntos.",
+                        lang
+                    )
                 } else {
                     buildString {
-                        append("Prenez ${cfg.dailyDurationMinutes} min pour votre étude biblique individuelle.")
+                        append(
+                            txt(
+                                "Prenez ${cfg.dailyDurationMinutes} min pour votre étude biblique individuelle.",
+                                "Take ${cfg.dailyDurationMinutes} min for your personal Bible study.",
+                                "Dedica ${cfg.dailyDurationMinutes} min a tu estudio bíblico personal.",
+                                lang
+                            )
+                        )
                         if (cfg.focusTopic.isNotBlank()) {
-                            append(" Objectif : ${cfg.focusTopic}.")
+                            append(
+                                txt(
+                                    " Objectif : ${cfg.focusTopic}.",
+                                    " Goal: ${cfg.focusTopic}.",
+                                    " Meta: ${cfg.focusTopic}.",
+                                    lang
+                                )
+                            )
                         }
                     }
                 }
@@ -401,23 +494,50 @@ class StudyNotificationManager(context: Context) {
                     val db = AppDatabase.getDatabase(context, scope)
                     val sessions = db.studySessionDao().getSessionsByProfile(profileKey).first()
                     val nextSession = sessions.firstOrNull { !it.isCompleted }
-                    val timeStr = String.format(Locale.US, "%02dh%02d", cfg.hour, cfg.minute)
-                    val leadNotice = if (cfg.leadMinutes > 0) " (prévu à $timeStr)" else ""
+                    val timeStr = BibleReminderManager.formatTime(cfg.hour, cfg.minute, lang)
+                    val leadNotice = if (cfg.leadMinutes > 0) {
+                        txt(" (prévu à $timeStr)", " (scheduled at $timeStr)", " (previsto a las $timeStr)", lang)
+                    } else {
+                        ""
+                    }
                     if (type == StudyReminderType.PERSONAL_STUDY) {
                         val parts = mutableListOf<String>()
                         if (cfg.focusTopic.isNotBlank()) {
-                            parts.add("Objectif$leadNotice : ${cfg.focusTopic}")
+                            parts.add(
+                                txt(
+                                    "Objectif$leadNotice : ${cfg.focusTopic}",
+                                    "Goal$leadNotice: ${cfg.focusTopic}",
+                                    "Meta$leadNotice: ${cfg.focusTopic}",
+                                    lang
+                                )
+                            )
                         }
                         if (nextSession != null) {
-                            val refPart = if (nextSession.references.isNotBlank()) " — ${nextSession.references}" else ""
-                            parts.add("Thème : ${nextSession.theme}$refPart")
+                            val localizedTheme = StudyContentLocalization.translateTheme(nextSession.theme, lang)
+                            val localizedRefs = StudyContentLocalization.translateReferences(nextSession.references, lang)
+                            val refPart = if (localizedRefs.isNotBlank()) " — $localizedRefs" else ""
+                            parts.add(
+                                txt(
+                                    "Thème : $localizedTheme$refPart",
+                                    "Theme: $localizedTheme$refPart",
+                                    "Tema: $localizedTheme$refPart",
+                                    lang
+                                )
+                            )
                         }
                         if (parts.isNotEmpty()) {
                             bodyText = parts.joinToString(" · ")
                         }
                     } else if (nextSession != null) {
-                        val refPart = if (nextSession.references.isNotBlank()) " — ${nextSession.references}" else ""
-                        bodyText = "Thème$leadNotice : ${nextSession.theme}$refPart"
+                        val localizedTheme = StudyContentLocalization.translateTheme(nextSession.theme, lang)
+                        val localizedRefs = StudyContentLocalization.translateReferences(nextSession.references, lang)
+                        val refPart = if (localizedRefs.isNotBlank()) " — $localizedRefs" else ""
+                        bodyText = txt(
+                            "Thème$leadNotice : $localizedTheme$refPart",
+                            "Theme$leadNotice: $localizedTheme$refPart",
+                            "Tema$leadNotice: $localizedTheme$refPart",
+                            lang
+                        )
                     }
                 } catch (_: Exception) {
                     // Conserve le texte par défaut
