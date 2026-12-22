@@ -1,48 +1,124 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  CalendarDays,
-  Sparkles,
+  Users,
   BookOpen,
-  Settings2
+  Clock,
+  CalendarDays,
+  BookMarked,
+  Settings,
+  Home
 } from 'lucide-react';
 
 import { appState } from './services/appStateService.js';
+import { WelcomeScreen } from './components/WelcomeScreen.jsx';
 import { Header } from './components/Header.jsx';
 import { ProgramTab } from './components/ProgramTab.jsx';
-import { ThemesTab } from './components/ThemesTab.jsx';
+import { ServiceTab, loadServiceReports } from './components/ServiceTab.jsx';
 import { BibleTab } from './components/BibleTab.jsx';
-import { SettingsTab } from './components/SettingsTab.jsx';
+import { AgendaTab } from './components/AgendaTab.jsx';
+import { SettingsModal } from './components/SettingsModal.jsx';
 import { AuthModal } from './components/AuthModal.jsx';
 import { FamilyOnboardingModal } from './components/FamilyOnboardingModal.jsx';
 import { PrivacyPolicyModal } from './components/PrivacyPolicyModal.jsx';
 
+const THEME_KEY = 'culte_etude_theme';
+const LANG_KEY = 'culte_etude_lang';
+const SITUATION_KEY = 'culte_etude_situation_v1';
+const WELCOME_SEEN_KEY = 'culte_etude_welcome_seen_v1';
+
+const DEFAULT_SITUATION = {
+  householdType: 'Couple',
+  childrenAges: [],
+  familyDurationMin: 60,
+  personalDurationMin: 45,
+  serviceGoalHours: 0
+};
+
+function loadSituation() {
+  try {
+    const raw = localStorage.getItem(SITUATION_KEY);
+    return raw ? { ...DEFAULT_SITUATION, ...JSON.parse(raw) } : DEFAULT_SITUATION;
+  } catch (_) {
+    return DEFAULT_SITUATION;
+  }
+}
+
 export function App() {
   const [state, setState] = useState(() => appState.getState());
-  const [activeTab, setActiveTab] = useState('program'); // 'program' | 'themes' | 'bible' | 'settings'
+  const [activeTab, setActiveTab] = useState('family'); // 'family' | 'personal' | 'service' | 'bible' | 'agenda'
+  const [showWelcome, setShowWelcome] = useState(() => {
+    try {
+      return localStorage.getItem(WELCOME_SEEN_KEY) !== '1';
+    } catch (_) {
+      return true;
+    }
+  });
 
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'light') return saved;
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    } catch (_) {
+      return 'light';
+    }
+  });
+
+  const [language, setLanguage] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LANG_KEY);
+      return ['fr', 'en', 'es'].includes(saved) ? saved : 'fr';
+    } catch (_) {
+      return 'fr';
+    }
+  });
+
+  const [situationProfile, setSituationProfile] = useState(loadSituation);
+  const [serviceReports, setServiceReports] = useState(() => loadServiceReports());
+
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showOnboardingModal, setShowOnboardingModal] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+
+  const isDark = theme === 'dark';
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch (_) {}
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('lang', language);
+    try {
+      localStorage.setItem(LANG_KEY, language);
+    } catch (_) {}
+  }, [language]);
 
   useEffect(() => {
     const unsub = appState.subscribe((nextState) => {
       setState(nextState);
     });
 
-    // Écouteur pour basculer de profil via l'application native Android
     const handleSwitchProfile = (e) => {
-      if (e?.detail?.profile) {
-        appState.setActiveProfile(e.detail.profile);
+      const prof = e?.detail?.profile;
+      if (prof === 'family' || prof === 'personal') {
+        appState.setActiveProfile(prof);
+        setActiveTab(prof);
+        setShowWelcome(false);
       }
     };
     window.addEventListener('switch-profile', handleSwitchProfile);
 
-    // Vérifier également les paramètres d'URL au chargement
     try {
       const params = new URLSearchParams(window.location.search);
       const urlProfile = params.get('profile');
       if (urlProfile === 'family' || urlProfile === 'personal') {
         appState.setActiveProfile(urlProfile);
+        setActiveTab(urlProfile);
+        setShowWelcome(false);
       }
     } catch (_) {}
 
@@ -52,134 +128,269 @@ export function App() {
     };
   }, []);
 
-  // Détection du besoin d'onboarding famille si l'utilisateur en fait la demande explicite
-  useEffect(() => {
-    // Si l'utilisateur n'est pas connecté et qu'il n'a pas encore de profil local
-    // On conserve le mode local par défaut pour une consultation immédiate sans écran bloquant
-  }, [state.currentUser, state.activeProfile, state.familyId]);
+  const enterApp = useCallback(() => {
+    try {
+      localStorage.setItem(WELCOME_SEEN_KEY, '1');
+    } catch (_) {}
+    setShowWelcome(false);
+  }, []);
 
-  const currentProfileState = state.activeProfile === 'family' ? state.familyProfile : state.personalProfile;
+  const navigateTab = useCallback((tab) => {
+    setActiveTab(tab);
+    if (tab === 'family' || tab === 'personal') {
+      appState.setActiveProfile(tab);
+    }
+  }, []);
+
+  const updateSituation = useCallback((patch) => {
+    setSituationProfile((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem(SITUATION_KEY, JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+  }, []);
+
+  const handleSaveStoryNote = useCallback((story) => {
+    const noteText = `📖 Histoire biblique : ${story.title}${story.ref ? ` (${story.ref})` : ''}\nSource : jw.org / wol.jw.org · Traduction du monde nouveau (édition d’étude)\n\n${story.text}`;
+    appState.addBankTheme(
+      `Histoire : ${story.title}`,
+      `${story.ref || 'Bible'} · jw.org / wol.jw.org · TMN étude`
+    );
+    appState.updateSessionNotes('0', noteText);
+  }, []);
+
+  const navItems = [
+    {
+      id: 'family',
+      shortLabel: language === 'en' ? 'Worship' : language === 'es' ? 'Adoración' : 'Culte',
+      fullLabel: language === 'en' ? 'Family Worship' : language === 'es' ? 'Adoración en familia' : 'Culte familial',
+      icon: Users
+    },
+    {
+      id: 'personal',
+      shortLabel: language === 'en' ? 'Study' : language === 'es' ? 'Estudio' : 'Étude',
+      fullLabel: language === 'en' ? 'Personal Study' : language === 'es' ? 'Estudio personal' : 'Étude individuelle',
+      icon: BookMarked
+    },
+    {
+      id: 'service',
+      shortLabel: language === 'en' ? 'Ministry' : language === 'es' ? 'Servicio' : 'Service',
+      fullLabel: language === 'en' ? 'Ministry Report' : language === 'es' ? 'Informe de servicio' : 'Rapport de service',
+      icon: Clock
+    },
+    {
+      id: 'bible',
+      shortLabel: language === 'en' ? 'Bible' : language === 'es' ? 'Biblia' : 'Bible',
+      fullLabel: language === 'en' ? 'Bible & Stories' : language === 'es' ? 'Biblia e Historias' : 'Bible & Histoires',
+      icon: BookOpen
+    },
+    {
+      id: 'agenda',
+      shortLabel: 'Agenda',
+      fullLabel: language === 'en' ? 'Agenda & Stats' : language === 'es' ? 'Agenda y Estad.' : 'Agenda & Stats',
+      icon: CalendarDays
+    }
+  ];
+
+  const activeNavMeta = navItems.find((n) => n.id === activeTab) || navItems[0];
+
+  if (showWelcome) {
+    return (
+      <>
+        <WelcomeScreen
+          language={language}
+          onChangeLanguage={setLanguage}
+          isDark={isDark}
+          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          onEnterApp={enterApp}
+          onOpenSignIn={() => setShowAuthModal(true)}
+        />
+        <AuthModal
+          isOpen={showAuthModal}
+          onClose={() => {
+            setShowAuthModal(false);
+            enterApp();
+          }}
+          onLogin={(em, pw) => appState.loginUser(em, pw)}
+          onRegister={(em, pw) => appState.registerUser(em, pw)}
+          onResetPassword={(em) => appState.resetPassword(em)}
+          onContinueGuest={() => {
+            setShowAuthModal(false);
+            enterApp();
+          }}
+        />
+      </>
+    );
+  }
 
   return (
-    <div className="app-container">
-      {/* En-tête avec sélecteur de profil et ligne d'état */}
+    <div className="app-shell">
       <Header
-        activeProfile={state.activeProfile}
-        setActiveProfile={(prof) => appState.setActiveProfile(prof)}
         syncStatus={state.syncStatus}
-        familyId={state.familyId}
-        onOpenFamilyCode={() => setActiveTab('settings')}
+        language={language}
+        isDark={isDark}
+        sectionSubtitle={activeNavMeta.fullLabel}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onChangeLanguage={setLanguage}
+        onOpenSettings={() => setShowSettingsModal(true)}
+        onOpenWelcome={() => setShowWelcome(true)}
       />
 
-      {/* Vue active parmi les 4 onglets */}
-      <main style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-        {activeTab === 'program' && (
-          <ProgramTab
-            activeProfile={state.activeProfile}
-            profileState={currentProfileState}
-            familyId={state.familyId}
-            onToggleDone={(sId) => appState.toggleSessionDone(sId)}
-            onUpdateNotes={(sId, text) => appState.updateSessionNotes(sId, text)}
-            onUpdateResource={(sId, text) => appState.updateSessionResource(sId, text)}
-            onSetOverride={(sId, t, r) => appState.setSessionOverride(sId, t, r)}
-            onResetOverride={(sId) => appState.resetSessionOverride(sId)}
-            onCopyToPersonal={(t, r) => appState.copyThemeToPersonalStudy(t, r)}
-          />
-        )}
+      <div className="app-body">
+        {/* Rail de navigation latéral (Desktop / Tablette large) */}
+        <aside className="nav-rail" aria-label="Navigation latérale">
+          <div className="rail-section-label">Espaces</div>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`rail-item ${active ? 'active' : ''}`}
+                onClick={() => navigateTab(item.id)}
+              >
+                <Icon size={20} />
+                <span>{item.fullLabel}</span>
+              </button>
+            );
+          })}
 
-        {activeTab === 'themes' && (
-          <ThemesTab
-            activeProfile={state.activeProfile}
-            themes={currentProfileState?.bank || []}
-            onAddTheme={(t, r) => appState.addBankTheme(t, r)}
-            onUpdateTheme={(idx, t, r) => appState.updateBankTheme(idx, t, r)}
-            onDeleteTheme={(idx) => appState.deleteBankTheme(idx)}
-            onResetThemes={() => appState.resetBankThemesToDefault()}
-            onCopyToPersonal={(t, r) => appState.copyThemeToPersonalStudy(t, r)}
-          />
-        )}
+          <div className="rail-section-label" style={{ marginTop: '14px' }}>Outils</div>
+          <button type="button" className="rail-item" onClick={() => setShowWelcome(true)}>
+            <Home size={19} />
+            <span>Écran d’accueil</span>
+          </button>
+          <button type="button" className="rail-item" onClick={() => setShowSettingsModal(true)}>
+            <Settings size={19} />
+            <span>Paramètres</span>
+          </button>
+        </aside>
 
-        {activeTab === 'bible' && (
-          <BibleTab
-            profileState={currentProfileState}
-            onToggleBibleReading={(k) => appState.toggleBibleReading(k)}
-            onUpdateBibleSettings={(settings) => appState.updateBibleSettings(settings)}
-          />
-        )}
+        {/* Contenu principal */}
+        <main className="app-main">
+          {activeTab === 'family' && (
+            <ProgramTab
+              activeProfile="family"
+              profileState={state.familyProfile}
+              familyId={state.familyId}
+              situationProfile={situationProfile}
+              onToggleDone={(sId) => appState.toggleSessionDone(sId)}
+              onUpdateNotes={(sId, text) => appState.updateSessionNotes(sId, text)}
+              onUpdateResource={(sId, text) => appState.updateSessionResource(sId, text)}
+              onSetOverride={(sId, t, r) => appState.setSessionOverride(sId, t, r)}
+              onResetOverride={(sId) => appState.resetSessionOverride(sId)}
+              onCopyToPersonal={(t, r) => appState.copyThemeToPersonalStudy(t, r)}
+              onAddTheme={(t, r) => appState.addBankTheme(t, r)}
+              onUpdateTheme={(idx, t, r) => appState.updateBankTheme(idx, t, r)}
+              onDeleteTheme={(idx) => appState.deleteBankTheme(idx)}
+              onResetThemes={() => appState.resetBankThemesToDefault()}
+            />
+          )}
 
-        {activeTab === 'settings' && (
-          <SettingsTab
-            currentUser={state.currentUser}
-            familyId={state.familyId}
-            activeProfile={state.activeProfile}
-            familyProfile={state.familyProfile}
-            personalProfile={state.personalProfile}
-            onLogout={() => appState.logoutUser()}
-            onResetPassword={(email) => appState.resetPassword(email)}
-            onCreateFamily={() => appState.createFamilyProfile()}
-            onJoinFamily={(code) => appState.joinFamilyProfile(code)}
-            onOpenPrivacyPolicy={() => setShowPrivacyModal(true)}
-          />
-        )}
-      </main>
+          {activeTab === 'personal' && (
+            <ProgramTab
+              activeProfile="personal"
+              profileState={state.personalProfile}
+              familyId={state.familyId}
+              situationProfile={situationProfile}
+              onToggleDone={(sId) => appState.toggleSessionDone(sId)}
+              onUpdateNotes={(sId, text) => appState.updateSessionNotes(sId, text)}
+              onUpdateResource={(sId, text) => appState.updateSessionResource(sId, text)}
+              onSetOverride={(sId, t, r) => appState.setSessionOverride(sId, t, r)}
+              onResetOverride={(sId) => appState.resetSessionOverride(sId)}
+              onCopyToPersonal={(t, r) => appState.copyThemeToPersonalStudy(t, r)}
+              onAddTheme={(t, r) => appState.addBankTheme(t, r)}
+              onUpdateTheme={(idx, t, r) => appState.updateBankTheme(idx, t, r)}
+              onDeleteTheme={(idx) => appState.deleteBankTheme(idx)}
+              onResetThemes={() => appState.resetBankThemesToDefault()}
+            />
+          )}
 
-      {/* Barre de navigation basse à 4 onglets */}
+          {activeTab === 'service' && (
+            <ServiceTab
+              situationProfile={situationProfile}
+              onReportsChange={setServiceReports}
+            />
+          )}
+
+          {activeTab === 'bible' && (
+            <BibleTab
+              profileState={state.activeProfile === 'personal' ? state.personalProfile : state.familyProfile}
+              language={language}
+              onToggleBibleReading={(k) => appState.toggleBibleReading(k)}
+              onUpdateBibleSettings={(settings) => appState.updateBibleSettings(settings)}
+              onSaveStoryNote={handleSaveStoryNote}
+            />
+          )}
+
+          {activeTab === 'agenda' && (
+            <AgendaTab
+              familyProfile={state.familyProfile}
+              personalProfile={state.personalProfile}
+              serviceReports={serviceReports}
+              situationProfile={situationProfile}
+              onNavigateTab={navigateTab}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Barre de navigation basse mobile (5 onglets alignés sur Android) */}
       <nav className="bottom-nav" aria-label="Navigation principale">
-        <button
-          type="button"
-          onClick={() => setActiveTab('program')}
-          className={`nav-item ${activeTab === 'program' ? 'active' : ''}`}
-          aria-label="Onglet Programme"
-        >
-          <CalendarDays />
-          <span>Programme</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('themes')}
-          className={`nav-item ${activeTab === 'themes' ? 'active' : ''}`}
-          aria-label="Onglet Mes thèmes"
-        >
-          <Sparkles />
-          <span>Mes thèmes</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('bible')}
-          className={`nav-item ${activeTab === 'bible' ? 'active' : ''}`}
-          aria-label="Onglet Lecture de la Bible"
-        >
-          <BookOpen />
-          <span>Lecture Bible</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('settings')}
-          className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
-          aria-label="Onglet Suivi et réglages"
-        >
-          <Settings2 />
-          <span>Suivi & Réglages</span>
-        </button>
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigateTab(item.id)}
+              className={`nav-item ${active ? 'active' : ''}`}
+              aria-label={item.fullLabel}
+            >
+              <span className="nav-item-pill">
+                <Icon size={21} />
+              </span>
+              <span>{item.shortLabel}</span>
+            </button>
+          );
+        })}
       </nav>
 
-      {/* Modale d'authentification */}
+      {/* Modale Paramètres (roue dentée) */}
+      <SettingsModal
+        isOpen={showSettingsModal}
+        onClose={() => setShowSettingsModal(false)}
+        currentUser={state.currentUser}
+        familyId={state.familyId}
+        situationProfile={situationProfile}
+        onUpdateSituation={updateSituation}
+        language={language}
+        onChangeLanguage={setLanguage}
+        isDark={isDark}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onCreateFamily={() => appState.createFamilyProfile()}
+        onJoinFamily={(code) => appState.joinFamilyProfile(code)}
+        onOpenAuth={() => setShowAuthModal(true)}
+        onLogout={() => appState.logoutUser()}
+        onOpenPrivacyPolicy={() => {
+          setShowSettingsModal(false);
+          setShowPrivacyModal(true);
+        }}
+      />
+
       <AuthModal
-        isOpen={showAuthModal && !state.currentUser}
+        isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
         onLogin={(em, pw) => appState.loginUser(em, pw)}
         onRegister={(em, pw) => appState.registerUser(em, pw)}
         onResetPassword={(em) => appState.resetPassword(em)}
-        onContinueGuest={() => {
-          appState.loginUser('invite@local.app', 'demo123');
-          setShowAuthModal(false);
-        }}
+        onContinueGuest={() => setShowAuthModal(false)}
       />
 
-      {/* Modale d'onboarding profil commun */}
       <FamilyOnboardingModal
         isOpen={showOnboardingModal && Boolean(state.currentUser && state.activeProfile === 'family' && !state.familyId)}
         onClose={() => setShowOnboardingModal(false)}
@@ -187,7 +398,6 @@ export function App() {
         onJoin={(code) => appState.joinFamilyProfile(code)}
       />
 
-      {/* Modale de politique de confidentialité */}
       <PrivacyPolicyModal
         isOpen={showPrivacyModal}
         onClose={() => setShowPrivacyModal(false)}

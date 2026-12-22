@@ -35,6 +35,10 @@ export {
   cleanFamilyCodeInput
 };
 
+let app = null;
+let auth = null;
+let db = null;
+
 // Initialisation de Firebase si les identifiants sont fournis
 export function initFirebase() {
   if (!isFirebaseConfigured()) {

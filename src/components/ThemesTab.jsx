@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 
 export function ThemesTab({
+  embedded = false,
   activeProfile,
   themes = [],
   onAddTheme,
@@ -68,7 +69,7 @@ export function ThemesTab({
   };
 
   return (
-    <div className="page-content">
+    <div className={embedded ? '' : 'page-content'}>
       {/* En-tête de section */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
         <div>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'culte-etude-store-v1';
+const CACHE_NAME = 'culte-etude-store-v2';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
