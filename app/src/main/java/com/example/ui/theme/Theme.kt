@@ -33,9 +33,8 @@ fun warmScreenBackgroundBrush(isDark: Boolean = LocalIsDarkTheme.current): Brush
   } else {
     Brush.verticalGradient(
       colors = listOf(
-        BeigeGradientTop,
-        BeigeGradientMiddle,
-        BeigeGradientBottom
+        PureWhiteSurface,
+        PureWhiteSurface
       )
     )
   }
@@ -52,11 +51,16 @@ fun warmHeaderBackgroundBrush(isDark: Boolean = LocalIsDarkTheme.current): Brush
   } else {
     Brush.verticalGradient(
       colors = listOf(
-        BeigeGradientMiddle.copy(alpha = 0.55f),
+        PureWhiteSurface,
         PureWhiteSurface
       )
     )
   }
+
+@Composable
+fun dyslexiaSyllableColors(isDark: Boolean = LocalIsDarkTheme.current): Pair<Color, Color> =
+  if (isDark) DyslexiaSyllableBlueDark to DyslexiaSyllableRedDark
+  else DyslexiaSyllableBlue to DyslexiaSyllableRed
 
 private val DarkColorScheme = darkColorScheme(
   primary = DarkPrimary,
@@ -109,12 +113,12 @@ private val LightColorScheme = lightColorScheme(
   surfaceVariant = WarmStoneContainer,
   onSurfaceVariant = InkTextSecondary,
   surfaceContainerLowest = PureWhiteSurface,
-  surfaceContainerLow = Color(0xFFFFFDF9),
-  surfaceContainer = Color(0xFFFAF2E6),
+  surfaceContainerLow = Color(0xFFFAFAFC),
+  surfaceContainer = Color(0xFFF5F6F8),
   surfaceContainerHigh = WarmStoneContainer,
-  surfaceContainerHighest = Color(0xFFEADBC7),
-  outline = Color(0xFF9C846B),
-  outlineVariant = Color(0xFFCBB69C),
+  surfaceContainerHighest = Color(0xFFE8EAEE),
+  outline = Color(0xFF8C919A),
+  outlineVariant = Color(0xFFDADDE2),
   error = MissedRed,
   errorContainer = MissedRedContainer,
   onErrorContainer = Color(0xFF5C100A)

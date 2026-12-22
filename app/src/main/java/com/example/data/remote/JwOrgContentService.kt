@@ -65,6 +65,12 @@ class JwOrgContentService(
             return "${lang.wolSearchBase}?q=${Uri.encode(query.trim())}"
         }
 
+        fun signLanguageUrl(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (lang) {
+            AppLanguage.FRENCH -> "https://www.jw.org/fsl/"
+            AppLanguage.ENGLISH -> buildSearchUrl("sign language Bible stories", lang)
+            AppLanguage.SPANISH -> buildSearchUrl("lengua de señas historias bíblicas", lang)
+        }
+
         fun isNetworkAvailable(context: Context): Boolean {
             return try {
                 val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

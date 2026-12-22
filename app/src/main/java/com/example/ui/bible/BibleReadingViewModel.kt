@@ -17,16 +17,23 @@ import com.example.data.local.ThemeMaterialNoteDao
 import com.example.data.local.ThemeMaterialNoteEntity
 import com.example.data.local.ThemeMaterialProgressDao
 import com.example.data.local.ThemeMaterialProgressEntity
+import com.example.data.remote.AdaptedBibleStory
+import com.example.data.remote.AiBibleStoryService
+import com.example.data.remote.BibleStorySuggestion
+import com.example.data.remote.StoryAgeAudience
+import com.example.data.remote.StoryTone
 import com.example.data.repository.BibleReadingRepository
 import com.example.data.repository.StudyProgramRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.BibleLocalization
 import com.example.i18n.LanguagePreferences
 import com.example.i18n.txt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -109,13 +116,31 @@ data class BibleReadingUiState(
         get() = if (totalCount > 0) (completedCount * 100) / totalCount else 0
 }
 
+data class BibleStoryModeUiState(
+    val topicOrPassage: String = "",
+    val selectedAudience: StoryAgeAudience = StoryAgeAudience.AUTO,
+    val selectedTone: StoryTone = StoryTone.BEDTIME_CALM,
+    val isSuggestingStories: Boolean = false,
+    val suggestions: List<BibleStorySuggestion> = emptyList(),
+    val suggestionsError: String? = null,
+    val isAdaptingStory: Boolean = false,
+    val adaptedStoryTitle: String? = null,
+    val adaptedStoryRef: String? = null,
+    val adaptedStory: AdaptedBibleStory? = null,
+    val adaptError: String? = null,
+    val noteSavedMessage: String? = null,
+    val isDyslexiaMode: Boolean = false,
+    val isSimplifiedStory: Boolean = false
+)
+
 class BibleReadingViewModel(
     private val repository: BibleReadingRepository,
     private val studyRepository: StudyProgramRepository? = null,
     private val startDateMillis: Long? = null,
     private val planPreferences: BiblePlanPreferences? = null,
     private val themeNoteDao: ThemeMaterialNoteDao? = null,
-    private val themeProgressDao: ThemeMaterialProgressDao? = null
+    private val themeProgressDao: ThemeMaterialProgressDao? = null,
+    private val aiBibleStoryService: AiBibleStoryService = AiBibleStoryService()
 ) : ViewModel() {
 
     @Volatile private var planModifiedLocally = false
@@ -131,6 +156,8 @@ class BibleReadingViewModel(
     private val _isPlanConfigSaved = MutableStateFlow(false)
     private val _completedSliceKeys = MutableStateFlow<Set<String>>(emptySet())
     private val _completedChapterKeys = MutableStateFlow<Set<String>>(emptySet())
+    private val _storyModeState = MutableStateFlow(BibleStoryModeUiState())
+    val storyModeState: StateFlow<BibleStoryModeUiState> = _storyModeState.asStateFlow()
 
     init {
         if (planPreferences != null) {
@@ -678,6 +705,158 @@ class BibleReadingViewModel(
             _completedSliceKeys.value = prefs.loadCompletedSliceKeys()
             _completedChapterKeys.value = prefs.loadCompletedChapterKeys()
         }
+    }
+
+    fun updateStoryTopicInput(value: String) {
+        _storyModeState.value = _storyModeState.value.copy(topicOrPassage = value)
+    }
+
+    fun updateStoryPreferences(audience: StoryAgeAudience, tone: StoryTone) {
+        _storyModeState.value = _storyModeState.value.copy(
+            selectedAudience = audience,
+            selectedTone = tone
+        )
+    }
+
+    fun suggestBibleStories(
+        passageOrTheme: String,
+        audience: StoryAgeAudience,
+        childrenAges: List<Int>
+    ) {
+        val lang = LanguagePreferences.currentLanguage
+        _storyModeState.value = _storyModeState.value.copy(
+            topicOrPassage = passageOrTheme,
+            selectedAudience = audience,
+            isSuggestingStories = true,
+            suggestionsError = null,
+            noteSavedMessage = null
+        )
+        viewModelScope.launch {
+            try {
+                val results = aiBibleStoryService.suggestStories(
+                    passageOrTheme = passageOrTheme,
+                    audience = audience,
+                    childrenAges = childrenAges,
+                    lang = lang
+                )
+                _storyModeState.value = _storyModeState.value.copy(
+                    isSuggestingStories = false,
+                    suggestions = results,
+                    suggestionsError = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("BibleReadingVM", "Failed to suggest Bible stories", e)
+                _storyModeState.value = _storyModeState.value.copy(
+                    isSuggestingStories = false,
+                    suggestionsError = e.localizedMessage?.takeIf { it.isNotBlank() } ?: txt(
+                        "Impossible de proposer des histoires pour le moment. Vérifiez votre connexion et réessayez.",
+                        "Unable to suggest stories right now. Check your connection and try again.",
+                        "No se pudieron sugerir historias en este momento. Comprueba tu conexión e inténtalo de nuevo.",
+                        lang
+                    )
+                )
+            }
+        }
+    }
+
+    fun toggleDyslexiaMode() {
+        _storyModeState.value = _storyModeState.value.copy(
+            isDyslexiaMode = !_storyModeState.value.isDyslexiaMode
+        )
+    }
+
+    fun adaptBibleStory(
+        title: String,
+        bibleReference: String,
+        audience: StoryAgeAudience,
+        tone: StoryTone,
+        childrenAges: List<Int>,
+        extraInstruction: String = "",
+        simplifiedForDyslexia: Boolean = _storyModeState.value.isDyslexiaMode
+    ) {
+        if (title.isBlank() && bibleReference.isBlank()) return
+        val lang = LanguagePreferences.currentLanguage
+        val effectiveTitle = title.ifBlank { bibleReference }
+        _storyModeState.value = _storyModeState.value.copy(
+            selectedAudience = audience,
+            selectedTone = tone,
+            isAdaptingStory = true,
+            adaptedStoryTitle = effectiveTitle,
+            adaptedStoryRef = bibleReference,
+            adaptedStory = null,
+            adaptError = null,
+            noteSavedMessage = null,
+            isSimplifiedStory = simplifiedForDyslexia
+        )
+        viewModelScope.launch {
+            try {
+                val story = aiBibleStoryService.adaptStoryForReading(
+                    title = effectiveTitle,
+                    bibleReference = bibleReference,
+                    audience = audience,
+                    tone = tone,
+                    childrenAges = childrenAges,
+                    extraInstruction = extraInstruction,
+                    simplifiedForDyslexia = simplifiedForDyslexia,
+                    lang = lang
+                )
+                _storyModeState.value = _storyModeState.value.copy(
+                    isAdaptingStory = false,
+                    adaptedStory = story,
+                    adaptError = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e("BibleReadingVM", "Failed to adapt Bible story", e)
+                _storyModeState.value = _storyModeState.value.copy(
+                    isAdaptingStory = false,
+                    adaptError = e.localizedMessage?.takeIf { it.isNotBlank() } ?: txt(
+                        "Impossible d'adapter cette histoire pour le moment. Vérifiez votre connexion et réessayez.",
+                        "Unable to adapt this story right now. Check your connection and try again.",
+                        "No se pudo adaptar esta historia en este momento. Comprueba tu conexión e inténtalo de nuevo.",
+                        lang
+                    )
+                )
+            }
+        }
+    }
+
+    fun clearAdaptedStory() {
+        _storyModeState.value = _storyModeState.value.copy(
+            isAdaptingStory = false,
+            adaptedStory = null,
+            adaptedStoryTitle = null,
+            adaptedStoryRef = null,
+            adaptError = null,
+            noteSavedMessage = null
+        )
+    }
+
+    fun saveStoryToTodayNotes(story: AdaptedBibleStory) {
+        val lang = LanguagePreferences.currentLanguage
+        val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val todayIso = isoFormat.format(Calendar.getInstance().time)
+        viewModelScope.launch {
+            val existing = uiState.value.calendarNotesByKey[BibleCalendarNoteEntity.dateKey(todayIso)]?.content.orEmpty()
+            val formatted = story.formatForNotes(lang)
+            val merged = if (existing.isBlank()) formatted else "${existing.trimEnd()}\n\n$formatted"
+            repository.saveCalendarDateNote(dateIso = todayIso, content = merged)
+            _storyModeState.value = _storyModeState.value.copy(
+                noteSavedMessage = txt(
+                    "Histoire enregistrée dans vos notes du jour !",
+                    "Story saved to today's notes!",
+                    "¡Historia guardada en tus notas de hoy!",
+                    lang
+                )
+            )
+        }
+    }
+
+    fun clearStorySavedMessage() {
+        _storyModeState.value = _storyModeState.value.copy(noteSavedMessage = null)
     }
 
     private data class FilterBundle(

@@ -3363,6 +3363,20 @@ class ExampleRobolectricTest {
     com.example.data.local.UserSituationPreferences.ensureLaunchAnchorInitialized(context)
     val launchMonday = com.example.data.local.UserSituationPreferences.currentWeekMondayIso()
 
+    // 0. Vérifier les 5 durées de génération IA : 1 sem., 1 mois, 3 mois, 6 mois, 1 an
+    assertEquals(
+      listOf(1, 4, 13, 26, 52),
+      com.example.data.remote.AiProgramScope.entries.map { it.weeksCount }
+    )
+    assertEquals(
+      "3 mois (13 sem.)",
+      com.example.data.remote.AiProgramScope.THREE_MONTHS.localizedLabel(com.example.i18n.AppLanguage.FRENCH)
+    )
+    assertEquals(
+      "6 mois (26 sem.)",
+      com.example.data.remote.AiProgramScope.SIX_MONTHS.localizedLabel(com.example.i18n.AppLanguage.FRENCH)
+    )
+
     // 1. Tester le parsing JSON du générateur IA + assainissement des URLs
     val aiService = com.example.data.remote.AiProgramGeneratorService()
     val sampleJson = """
@@ -3516,16 +3530,18 @@ class ExampleRobolectricTest {
       composeTestRule.onNodeWithTag("in_app_browser_close_button").performClick()
       composeTestRule.waitForIdle()
 
-      // 3. Ouvrir le générateur IA (Semaine / Mois / Année + besoins spécifiques + vider)
+      // 3. Ouvrir le générateur IA (1 sem. / 1, 3, 6 mois / 1 an + besoins spécifiques + vider)
       composeTestRule.onNodeWithTag("quick_open_ai_generator_${StudyProgramSeedData.PROFILE_FAMILY}")
         .performScrollTo()
         .performClick()
       composeTestRule.waitForIdle()
 
       composeTestRule.onNodeWithTag("ai_program_generator_dialog").assertIsDisplayed()
-      composeTestRule.onNodeWithTag("ai_scope_WEEK").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("ai_scope_WEEK").performScrollTo().assertIsDisplayed()
       composeTestRule.onNodeWithTag("ai_scope_MONTH").performScrollTo().performClick()
-      composeTestRule.onNodeWithTag("ai_scope_YEAR").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("ai_scope_THREE_MONTHS").performScrollTo().performClick()
+      composeTestRule.onNodeWithTag("ai_scope_SIX_MONTHS").performScrollTo().performClick()
+      composeTestRule.onNodeWithTag("ai_scope_YEAR").performScrollTo().assertIsDisplayed()
       composeTestRule.onNodeWithTag("ai_specific_needs_input")
         .performScrollTo()
         .performTextInput("Aider nos ados à aimer la lecture biblique")
@@ -4040,6 +4056,419 @@ class ExampleRobolectricTest {
     assertEquals(1, signInClicks)
 
     composeTestRule.onNodeWithTag("signin_theme_toggle_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun testAiFunActivitiesParsingAndFormatting() {
+    val service = com.example.data.remote.AiFunActivitiesService()
+    val rawJson = """
+      {
+        "activities": [
+          {
+            "title": "Chasse au trésor biblique",
+            "type": "Jeu",
+            "durationMinutes": 95,
+            "ageGroup": "7-11 ans",
+            "materials": "Papier et crayons",
+            "steps": ["Cacher 3 versets", "Lire chaque indice en famille", "Expliquer la leçon"],
+            "spiritualTakeaway": "La Parole de Dieu nous guide comme un trésor."
+          },
+          {
+            "title": "   ",
+            "type": "Ignoré",
+            "durationMinutes": 10,
+            "steps": ["Ne doit pas apparaître"]
+          },
+          {
+            "title": "Défi douceur",
+            "durationMinutes": 2,
+            "steps": ["Choisir un geste gentil"]
+          }
+        ]
+      }
+    """.trimIndent()
+
+    val parsed = service.parseJsonResponse(rawJson, com.example.i18n.AppLanguage.FRENCH)
+    assertEquals(2, parsed.size)
+
+    val first = parsed[0]
+    assertEquals("Chasse au trésor biblique", first.title)
+    assertEquals("Jeu", first.type)
+    assertEquals(60, first.durationMinutes) // clamped max 60
+    assertEquals("7-11 ans", first.ageGroup)
+    assertEquals(3, first.steps.size)
+
+    val second = parsed[1]
+    assertEquals("Défi douceur", second.title)
+    assertEquals("Activité pratique", second.type) // fallback
+    assertEquals(5, second.durationMinutes) // clamped min 5
+    assertEquals("Tous âges", second.ageGroup) // fallback
+
+    val formatted = first.formatForSessionNotes(com.example.i18n.AppLanguage.FRENCH)
+    assertTrue(formatted.contains("Chasse au trésor biblique"))
+    assertTrue(formatted.contains("Papier et crayons"))
+    assertTrue(formatted.contains("1. Cacher 3 versets"))
+    assertTrue(formatted.contains("À retenir"))
+
+    val autoDesc = com.example.data.remote.FunActivityAudience.AUTO.promptDescription(
+      childrenAges = listOf(4, 9),
+      isFamily = true
+    )
+    assertTrue(autoDesc.contains("4, 9"))
+  }
+
+  @Test
+  fun testFunActivitiesDialogUiAndSaveAction() {
+    val session = com.example.data.local.StudySessionEntity(
+      id = "family_0_1",
+      profileType = StudyProgramSeedData.PROFILE_FAMILY,
+      monthIndex = 0,
+      year = 2026,
+      month = 11,
+      monthName = "Décembre 2026",
+      week = 1,
+      mondayDateIso = "2026-12-21",
+      mondayDateShortFr = "21 déc.",
+      objective = "Renforcer la foi",
+      theme = "L'arche de Noé",
+      references = "Genèse 6:13-22"
+    )
+    val sampleActivity = com.example.data.remote.AiFunActivity(
+      title = "Mimer les animaux vers l'arche",
+      type = "Jeu de rôle",
+      durationMinutes = 15,
+      ageGroup = "3-11 ans",
+      materials = "Aucun matériel",
+      steps = listOf("Choisir un animal", "Rejouer l'entrée calme dans l'arche"),
+      spiritualTakeaway = "Obéir à Jéhovah nous protège."
+    )
+
+    var savedActivity: com.example.data.remote.AiFunActivity? = null
+    var lastRequestedAudience: com.example.data.remote.FunActivityAudience? = null
+    var lastRequestedHint: String? = null
+    var dismissed = false
+
+    composeTestRule.setContent {
+      com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+        androidx.compose.runtime.CompositionLocalProvider(
+          com.example.i18n.LocalAppLanguage provides com.example.i18n.AppLanguage.FRENCH
+        ) {
+          com.example.ui.study.FunActivitiesDialog(
+            session = session,
+            isFamily = true,
+            childrenAges = listOf(5, 8),
+            state = com.example.ui.study.FunActivitiesUiState(
+              sessionId = session.id,
+              isLoading = false,
+              audience = com.example.data.remote.FunActivityAudience.AUTO,
+              activities = listOf(sampleActivity),
+              errorMessage = null
+            ),
+            onGenerate = { audience, hint ->
+              lastRequestedAudience = audience
+              lastRequestedHint = hint
+            },
+            onSaveActivityToSession = { savedActivity = it },
+            onDismiss = { dismissed = true }
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithTag("fun_activities_dialog").assertIsDisplayed()
+    composeTestRule.onNodeWithText("5, 8 ans", substring = true).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("fun_activity_audience_TODDLERS").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("fun_activity_card_0").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Mimer les animaux vers l'arche").performScrollTo().assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("fun_activity_audience_CHILDREN").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("fun_activity_hint_input").performScrollTo().performTextInput("sans écran")
+    composeTestRule.onNodeWithTag("generate_fun_activities_button").performScrollTo().performClick()
+    assertEquals(com.example.data.remote.FunActivityAudience.CHILDREN, lastRequestedAudience)
+    assertEquals("sans écran", lastRequestedHint)
+
+    composeTestRule.onNodeWithTag("save_fun_activity_button_0").performScrollTo().performClick()
+    assertEquals("Mimer les animaux vers l'arche", savedActivity?.title)
+
+    composeTestRule.onNodeWithTag("close_fun_activities_dialog_button").performClick()
+    assertTrue(dismissed)
+  }
+
+  @Test
+  fun testAiBibleStoryParsingAndFormatting() {
+    val service = com.example.data.remote.AiBibleStoryService()
+    val suggestionsJson = """
+      {
+        "stories": [
+          {
+            "title": "Le courage du jeune David",
+            "bibleReference": "1 Samuel 17",
+            "summary": "David fait confiance à Jéhovah face au géant Goliath.",
+            "lesson": "Avec Jéhovah, même les plus jeunes peuvent être courageux.",
+            "estimatedMinutes": 25,
+            "sourceReference": "Les leçons que je tire de la Bible (lfb)"
+          },
+          {
+            "title": "La fidélité de Ruth",
+            "bibleReference": "Ruth 1-4",
+            "summary": "Ruth reste attachée à Noémi et à Jéhovah.",
+            "lesson": "L'amour fidèle réjouit Jéhovah.",
+            "estimatedMinutes": 6
+          },
+          {
+            "title": " ",
+            "bibleReference": "Ignoré",
+            "summary": "Vide",
+            "lesson": "Vide",
+            "estimatedMinutes": 5
+          }
+        ]
+      }
+    """.trimIndent()
+    val suggestions = service.parseSuggestionsJson(suggestionsJson)
+    assertEquals(2, suggestions.size)
+    assertEquals("Le courage du jeune David", suggestions[0].title)
+    assertEquals(15, suggestions[0].estimatedMinutes) // clamped to 2..15
+    assertEquals("Les leçons que je tire de la Bible (lfb)", suggestions[0].sourceReference)
+    assertEquals("", suggestions[1].sourceReference) // omitted defaults to empty
+
+    val storyJson = """
+      {
+        "title": "Daniel et les lions calmes",
+        "bibleReference": "Daniel 6",
+        "ageLabel": "5-7 ans",
+        "readAloudMinutes": 1,
+        "paragraphs": [
+          "Il y a longtemps, un homme gentil qui s'appelait Daniel priait Jéhovah chaque jour.",
+          "Même quand des hommes jaloux ont voulu lui faire peur, Daniel a gardé confiance."
+        ],
+        "parentTip": "Faites une petite pause douce avant de parler des lions.",
+        "discussionQuestions": ["Pourquoi Daniel priait-il chaque jour ?", "Comment peux-tu être courageux ?"],
+        "spiritualLesson": "Jéhovah protège et rassure ceux qui L'aiment.",
+        "closingThought": "Merci Jéhovah d'être toujours près de nous ce soir.",
+        "sourceReference": "La Bible. Traduction du monde nouveau (édition d’étude)"
+      }
+    """.trimIndent()
+    val adapted = service.parseAdaptedStoryJson(
+      storyJson,
+      fallbackTitle = "Daniel",
+      fallbackRef = "Daniel 6",
+      lang = com.example.i18n.AppLanguage.FRENCH
+    )
+    assertNotNull(adapted)
+    assertEquals(2, adapted!!.readAloudMinutes) // clamped min 2
+    assertEquals(2, adapted.paragraphs.size)
+    assertEquals(
+      "La Bible. Traduction du monde nouveau (édition d’étude)",
+      adapted.sourceReference
+    )
+    assertTrue(adapted.fullNarrationText(com.example.i18n.AppLanguage.FRENCH).contains("Daniel et les lions calmes"))
+    val notesText = adapted.formatForNotes(com.example.i18n.AppLanguage.FRENCH)
+    assertTrue(notesText.contains("Daniel 6"))
+    assertTrue(notesText.contains("TMN étude"))
+    assertTrue(notesText.contains("La Bible. Traduction du monde nouveau (édition d’étude)"))
+
+    val autoDesc = com.example.data.remote.StoryAgeAudience.AUTO.promptDescription(listOf(4, 7))
+    assertTrue(autoDesc.contains("4, 7"))
+  }
+
+  @Test
+  fun testBibleStoryModeDiscoveryAndReaderUi() {
+    val suggestion = com.example.data.remote.BibleStorySuggestion(
+      title = "L'arche de Noé",
+      bibleReference = "Genèse 6-8",
+      summary = "Noé obéit patiemment à Jéhovah pour protéger sa famille.",
+      lesson = "Obéir à Dieu nous apporte la paix.",
+      estimatedMinutes = 5,
+      sourceReference = "Recueil d'histoires bibliques (jw.org)"
+    )
+    val adaptedStory = com.example.data.remote.AdaptedBibleStory(
+      title = "L'arche de Noé pour les petits",
+      bibleReference = "Genèse 6-8",
+      ageLabel = "2-4 ans",
+      readAloudMinutes = 4,
+      paragraphs = listOf("Noé a construit un grand bateau tout en bois.", "Les animaux sont entrés calmement deux par deux."),
+      parentTip = "Imitez doucement le bruit de la pluie avec vos doigts.",
+      discussionQuestions = listOf("Quel animal aimerais-tu voir entrer dans l'arche ?"),
+      spiritualLesson = "Obéir à Jéhovah nous rend heureux.",
+      closingThought = "Bonne nuit, Jéhovah veille sur notre famille.",
+      sourceReference = "Recueil d'histoires bibliques"
+    )
+
+    var uiState by mutableStateOf(
+      com.example.ui.bible.BibleStoryModeUiState(
+        suggestions = listOf(suggestion)
+      )
+    )
+    var savedStory: com.example.data.remote.AdaptedBibleStory? = null
+    var lastRequestedAudience: com.example.data.remote.StoryAgeAudience? = null
+    var lastRequestedTopic: String? = null
+    var wolQuery: String? = null
+    var nwtClicks = 0
+
+    composeTestRule.setContent {
+      com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+        androidx.compose.runtime.CompositionLocalProvider(
+          com.example.i18n.LocalAppLanguage provides com.example.i18n.AppLanguage.FRENCH
+        ) {
+          com.example.ui.bible.BibleStoryModeView(
+            state = uiState,
+            childrenAges = listOf(3, 6),
+            onTopicChange = { uiState = uiState.copy(topicOrPassage = it) },
+            onPreferencesChange = { aud, tone ->
+              uiState = uiState.copy(selectedAudience = aud, selectedTone = tone)
+            },
+            onSuggestStories = { topic, aud ->
+              lastRequestedTopic = topic
+              lastRequestedAudience = aud
+            },
+            onAdaptStory = { _, _, _, _, _ ->
+              uiState = uiState.copy(adaptedStory = adaptedStory)
+            },
+            onCloseStoryReader = {
+              uiState = uiState.copy(adaptedStory = null)
+            },
+            onSaveStoryToNotes = { savedStory = it },
+            onOpenJwOrg = {},
+            onOpenWol = { wolQuery = it },
+            onOpenStudyBible = { nwtClicks++ }
+          )
+        }
+      }
+    }
+
+    composeTestRule.onNodeWithTag("bible_story_discovery_view").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("story_discovery_source_badge").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("story_suggestion_source_0").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithText("3, 6 ans", substring = true).performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("story_audience_TODDLERS_2_4").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("story_topic_input").performScrollTo().performTextInput("courage")
+    composeTestRule.onNodeWithTag("story_suggest_button").performScrollTo().performClick()
+    assertEquals("courage", lastRequestedTopic)
+    assertEquals(com.example.data.remote.StoryAgeAudience.TODDLERS_2_4, lastRequestedAudience)
+
+    composeTestRule.onNodeWithTag("story_read_button_0").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("bible_story_reader_view").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("story_reader_source_badge").performScrollTo().assertIsDisplayed()
+    composeTestRule.onAllNodesWithText("L'arche de Noé pour les petits").onFirst().assertIsDisplayed()
+    composeTestRule.onNodeWithText("Noé a construit un grand bateau tout en bois.").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("story_save_note_button").performScrollTo().performClick()
+    assertEquals("L'arche de Noé pour les petits", savedStory?.title)
+    composeTestRule.onNodeWithTag("story_reader_wol_button").performScrollTo().performClick()
+    assertEquals("Genèse 6-8", wolQuery)
+    composeTestRule.onNodeWithTag("story_reader_nwt_button").performScrollTo().performClick()
+    assertEquals(1, nwtClicks)
+
+    composeTestRule.onNodeWithTag("story_reader_back_button").performClick()
+    composeTestRule.onNodeWithTag("bible_story_discovery_view").assertIsDisplayed()
+  }
+
+  @Test
+  fun testSyllableColorizerAndWhiteBackgroundTheme() {
+    val split = com.example.ui.bible.SyllableColorizer.splitWordIntoSyllables("courage")
+    assertEquals(listOf("cou", "ra", "ge"), split)
+
+    assertEquals(
+      listOf("ar", "che"),
+      com.example.ui.bible.SyllableColorizer.splitWordIntoSyllables("arche")
+    )
+    assertEquals(
+      listOf("No", "é"),
+      com.example.ui.bible.SyllableColorizer.splitWordIntoSyllables("Noé")
+    )
+    assertEquals(
+      listOf("Jé", "ho", "vah"),
+      com.example.ui.bible.SyllableColorizer.splitWordIntoSyllables("Jéhovah")
+    )
+    assertEquals(
+      listOf("bon", "ne"),
+      com.example.ui.bible.SyllableColorizer.splitWordIntoSyllables("bonne")
+    )
+    assertEquals(
+      listOf("pro", "blè", "me"),
+      com.example.ui.bible.SyllableColorizer.splitWordIntoSyllables("problème")
+    )
+
+    val blue = androidx.compose.ui.graphics.Color(0xFF1D4ED8)
+    val red = androidx.compose.ui.graphics.Color(0xFFC62828)
+    val black = androidx.compose.ui.graphics.Color.Black
+    val colored = com.example.ui.bible.SyllableColorizer.colorizeText(
+      text = "Noé aime !",
+      blueColor = blue,
+      redColor = red,
+      punctuationColor = black
+    )
+    assertEquals("Noé aime !", colored.text)
+    val syllableSpans = colored.spanStyles.filter { it.item.color == blue || it.item.color == red }
+    assertTrue("Expected at least 3 alternating syllable spans", syllableSpans.size >= 3)
+    assertEquals(blue, syllableSpans[0].item.color)
+    assertEquals(red, syllableSpans[1].item.color)
+    assertEquals(blue, syllableSpans[2].item.color)
+
+    // Verify white background token
+    assertEquals(androidx.compose.ui.graphics.Color.White, com.example.ui.theme.CreamBackground)
+    assertEquals(androidx.compose.ui.graphics.Color.White, com.example.ui.theme.PureWhiteSurface)
+  }
+
+  @Test
+  fun testBibleStoryDyslexiaAndLsfUi() {
+    val adapted = com.example.data.remote.AdaptedBibleStory(
+      title = "Noé et l'arche",
+      bibleReference = "Genèse 6",
+      ageLabel = "5-7 ans",
+      readAloudMinutes = 4,
+      paragraphs = listOf("Noé obéit avec courage à Jéhovah."),
+      parentTip = "Lisez lentement chaque syllabe.",
+      discussionQuestions = listOf("Que penses-tu de Noé ?"),
+      spiritualLesson = "Obéir apporte la paix.",
+      closingThought = "Merci Jéhovah."
+    )
+    var state by mutableStateOf(com.example.ui.bible.BibleStoryModeUiState())
+    var lsfClicks = 0
+    var simplifyClicks = 0
+
+    composeTestRule.setContent {
+      com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+        androidx.compose.runtime.CompositionLocalProvider(
+          com.example.i18n.LocalAppLanguage provides com.example.i18n.AppLanguage.FRENCH
+        ) {
+          com.example.ui.bible.BibleStoryModeView(
+            state = state,
+            childrenAges = listOf(6),
+            onTopicChange = { state = state.copy(topicOrPassage = it) },
+            onPreferencesChange = { aud, tone ->
+              state = state.copy(selectedAudience = aud, selectedTone = tone)
+            },
+            onSuggestStories = { _, _ -> },
+            onAdaptStory = { _, _, _, _, _ -> },
+            onCloseStoryReader = { state = state.copy(adaptedStory = null) },
+            onSaveStoryToNotes = {},
+            onOpenJwOrg = {},
+            onToggleDyslexiaMode = { state = state.copy(isDyslexiaMode = !state.isDyslexiaMode) },
+            onRequestSimplifiedStory = { simplifyClicks++ },
+            onOpenSignLanguageVideos = { lsfClicks++ }
+          )
+        }
+      }
+    }
+
+    // Discovery view: LSF card & dyslexia toggle
+    composeTestRule.onNodeWithTag("story_discovery_dyslexia_chip").performScrollTo().performClick()
+    assertTrue(state.isDyslexiaMode)
+    composeTestRule.onNodeWithTag("story_lsf_info_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("story_open_lsf_button").performScrollTo().performClick()
+    assertEquals(1, lsfClicks)
+
+    // Switch to reader with dyslexia mode active
+    state = state.copy(adaptedStory = adapted, isSimplifiedStory = false)
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("story_reader_dyslexia_toggle").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("story_reader_colored_title").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("story_paragraph_colored_0").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("story_request_simplified_button").performScrollTo().performClick()
+    assertEquals(1, simplifyClicks)
+    composeTestRule.onNodeWithTag("story_reader_lsf_button").performScrollTo().performClick()
+    assertEquals(2, lsfClicks)
   }
 }
 

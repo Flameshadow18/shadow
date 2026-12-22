@@ -918,6 +918,7 @@ fun AuthenticatedAppContainer(
       }
       3 -> BibleReadingScreen(
         viewModel = getBibleViewModel(),
+        childrenAges = profile.childrenAges,
         modifier = contentModifier
       )
       4 -> {

@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
@@ -117,9 +118,11 @@ import com.example.ui.theme.warmScreenBackgroundBrush
 @Composable
 fun BibleReadingScreen(
     viewModel: BibleReadingViewModel,
+    childrenAges: List<Int> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val storyModeState by viewModel.storyModeState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val appLanguage = LocalAppLanguage.current
     val adaptiveInfo = LocalAdaptiveWindowInfo.current
@@ -131,10 +134,17 @@ fun BibleReadingScreen(
     var showBibleControls by rememberSaveable { mutableStateOf(false) }
     var itemToEditNote by remember { mutableStateOf<BibleReadingItem?>(null) }
     var showCalendarView by rememberSaveable { mutableStateOf(false) }
+    var showStoryMode by rememberSaveable { mutableStateOf(false) }
     var calendarTargetDateIso by rememberSaveable { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = showCalendarView) {
+    BackHandler(enabled = showCalendarView && !showStoryMode) {
         showCalendarView = false
+    }
+    val isStoryReaderOpen = storyModeState.isAdaptingStory ||
+        storyModeState.adaptedStory != null ||
+        !storyModeState.adaptError.isNullOrBlank()
+    BackHandler(enabled = showStoryMode && !isStoryReaderOpen) {
+        showStoryMode = false
     }
 
     val defaultReminderText = L(
@@ -336,6 +346,93 @@ fun BibleReadingScreen(
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
 
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Mode principal en 1 clic : Liste | Calendrier | Histoires (IA)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = !showCalendarView && !showStoryMode,
+                        onClick = {
+                            showStoryMode = false
+                            showCalendarView = false
+                        },
+                        label = {
+                            Text(
+                                L("Liste", "List", "Lista"),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .desktopPointerHover()
+                            .testTag("bible_mode_list_chip")
+                    )
+
+                    FilterChip(
+                        selected = showCalendarView && !showStoryMode,
+                        onClick = {
+                            showStoryMode = false
+                            showCalendarView = true
+                        },
+                        label = {
+                            Text(
+                                L("Calendrier", "Calendar", "Calendario"),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .desktopPointerHover()
+                            .testTag("bible_mode_calendar_chip")
+                    )
+
+                    FilterChip(
+                        selected = showStoryMode,
+                        onClick = {
+                            showStoryMode = true
+                            showCalendarView = false
+                            showBibleControls = false
+                        },
+                        label = {
+                            Text(
+                                L("Histoires (IA)", "Stories (AI)", "Historias (IA)"),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.AutoStories,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .desktopPointerHover()
+                            .testTag("bible_mode_stories_chip")
+                    )
+                }
+
                 AnimatedVisibility(
                     visible = showBibleControls,
                     enter = fadeIn(tween(200)) + expandVertically(),
@@ -485,48 +582,7 @@ fun BibleReadingScreen(
                             }
                         }
 
-                        // Bascule rapide entre Liste de lecture et Calendrier interactif
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilterChip(
-                                selected = !showCalendarView,
-                                onClick = { showCalendarView = false },
-                                label = { Text(L("Liste", "List", "Lista"), fontWeight = FontWeight.SemiBold) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .desktopPointerHover()
-                                    .testTag("bible_mode_list_chip")
-                            )
-
-                            FilterChip(
-                                selected = showCalendarView,
-                                onClick = { showCalendarView = true },
-                                label = { Text(L("Calendrier", "Calendar", "Calendario"), fontWeight = FontWeight.SemiBold) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.CalendarMonth,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .desktopPointerHover()
-                                    .testTag("bible_mode_calendar_chip")
-                            )
-                        }
-
-                        if (!showCalendarView) {
+                        if (!showCalendarView && !showStoryMode) {
                             OutlinedTextField(
                                 value = uiState.searchQuery,
                                 onValueChange = { viewModel.onSearchQueryChanged(it) },
@@ -670,7 +726,63 @@ fun BibleReadingScreen(
         }
         }
 
-        if (uiState.isLoading) {
+        if (showStoryMode) {
+            BibleStoryModeView(
+                state = storyModeState,
+                childrenAges = childrenAges,
+                onTopicChange = { viewModel.updateStoryTopicInput(it) },
+                onPreferencesChange = { audience, tone ->
+                    viewModel.updateStoryPreferences(audience, tone)
+                },
+                onSuggestStories = { passageOrTheme, audience ->
+                    viewModel.suggestBibleStories(passageOrTheme, audience, childrenAges)
+                },
+                onAdaptStory = { title, ref, audience, tone, extra ->
+                    viewModel.adaptBibleStory(title, ref, audience, tone, childrenAges, extra)
+                },
+                onCloseStoryReader = { viewModel.clearAdaptedStory() },
+                onSaveStoryToNotes = { story -> viewModel.saveStoryToTodayNotes(story) },
+                onOpenJwOrg = { query ->
+                    val url = JwOrgContentService.buildSearchUrl(query, appLanguage)
+                    inAppBrowserTarget = url to query
+                },
+                onOpenWol = { query ->
+                    val url = JwOrgContentService.buildWolSearchUrl(query, appLanguage)
+                    inAppBrowserTarget = url to "wol.jw.org · $query"
+                },
+                onOpenStudyBible = {
+                    val url = BibleLocalization.bibleRootUrl(appLanguage)
+                    val label = txt(
+                        "La Bible. Traduction du monde nouveau (édition d’étude)",
+                        "New World Translation (Study Edition)",
+                        "Traducción del Nuevo Mundo (edición de estudio)",
+                        appLanguage
+                    )
+                    inAppBrowserTarget = url to label
+                },
+                onToggleDyslexiaMode = {
+                    viewModel.toggleDyslexiaMode()
+                },
+                onRequestSimplifiedStory = {
+                    val title = storyModeState.adaptedStory?.title ?: storyModeState.adaptedStoryTitle.orEmpty()
+                    val ref = storyModeState.adaptedStory?.bibleReference ?: storyModeState.adaptedStoryRef.orEmpty()
+                    viewModel.adaptBibleStory(
+                        title = title,
+                        bibleReference = ref,
+                        audience = storyModeState.selectedAudience,
+                        tone = storyModeState.selectedTone,
+                        childrenAges = childrenAges,
+                        simplifiedForDyslexia = true
+                    )
+                },
+                onOpenSignLanguageVideos = {
+                    val url = JwOrgContentService.signLanguageUrl(appLanguage)
+                    val label = txt("Vidéos LSF (jw.org)", "Sign language (jw.org)", "Vídeos en señas (jw.org)", appLanguage)
+                    inAppBrowserTarget = url to label
+                },
+                modifier = Modifier.weight(1f)
+            )
+        } else if (uiState.isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
@@ -785,6 +897,18 @@ fun BibleReadingScreen(
                             val query = "${item.displayBook} ${item.displayChapters}"
                             val url = JwOrgContentService.buildSearchUrl(query, appLanguage)
                             inAppBrowserTarget = url to query
+                        },
+                        onReadAsStory = {
+                            val passage = "${item.displayBook} ${item.displayChapters}"
+                            showStoryMode = true
+                            showCalendarView = false
+                            viewModel.adaptBibleStory(
+                                title = passage,
+                                bibleReference = passage,
+                                audience = storyModeState.selectedAudience,
+                                tone = storyModeState.selectedTone,
+                                childrenAges = childrenAges
+                            )
                         }
                     )
                 }
@@ -835,6 +959,18 @@ fun BibleReadingScreen(
                             val query = "${item.displayBook} ${item.displayChapters}"
                             val url = JwOrgContentService.buildSearchUrl(query, appLanguage)
                             inAppBrowserTarget = url to query
+                        },
+                        onReadAsStory = {
+                            val passage = "${item.displayBook} ${item.displayChapters}"
+                            showStoryMode = true
+                            showCalendarView = false
+                            viewModel.adaptBibleStory(
+                                title = passage,
+                                bibleReference = passage,
+                                audience = storyModeState.selectedAudience,
+                                tone = storyModeState.selectedTone,
+                                childrenAges = childrenAges
+                            )
                         }
                     )
                 }
@@ -901,7 +1037,8 @@ fun DailyReadingCard(
     modifier: Modifier = Modifier,
     checkedChapterKeys: Set<String> = emptySet(),
     calendarNotesByKey: Map<String, BibleCalendarNoteEntity> = emptyMap(),
-    onToggleChapterCompleted: ((String) -> Unit)? = null
+    onToggleChapterCompleted: ((String) -> Unit)? = null,
+    onReadAsStory: (() -> Unit)? = null
 ) {
     val appLanguage = LocalAppLanguage.current
     val isCompleted = item.isCompletedForPlan
@@ -1094,6 +1231,26 @@ fun DailyReadingCard(
                         ),
                         tint = if (hasNotes) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+
+                // Bouton lecture adaptée en histoire (IA)
+                if (onReadAsStory != null) {
+                    IconButton(
+                        onClick = onReadAsStory,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("reading_story_button_${item.entity.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoStories,
+                            contentDescription = L(
+                                "Raconter en histoire adaptée",
+                                "Read as child-friendly story",
+                                "Contar como historia adaptada"
+                            ),
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                 }
 
                 // Bouton lecture sur jw.org

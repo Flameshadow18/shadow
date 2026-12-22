@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FamilyRestroom
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.History
@@ -186,12 +187,14 @@ fun StudyProgramScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val funActivitiesState by viewModel.funActivitiesState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val appLanguage = LocalAppLanguage.current
     val isFamily = uiState.profileType == StudyProgramSeedData.PROFILE_FAMILY
 
     var sessionForThemeEdit by remember { mutableStateOf<StudySessionEntity?>(null) }
     var sessionForArticlePicker by remember { mutableStateOf<StudySessionEntity?>(null) }
+    var sessionForFunActivities by remember { mutableStateOf<StudySessionEntity?>(null) }
     var shareModalTitle by remember { mutableStateOf<String?>(null) }
     var shareModalMessage by remember { mutableStateOf<String?>(null) }
     var showCommunityDialog by remember { mutableStateOf(false) }
@@ -920,6 +923,7 @@ fun StudyProgramScreen(
                                     onOpenAiGenerator = { showAiProgramGeneratorDialog = true },
                                     onOpenSettings = onOpenFamilySettings,
                                     onOpenThemeEditor = { sessionForThemeEdit = it },
+                                    onOpenFunActivities = { sessionForFunActivities = it },
                                     onToggleDone = { viewModel.toggleSessionDone(it) },
                                     onOpenDirectUrl = { url, title ->
                                         inAppBrowserTarget = url to title
@@ -956,6 +960,7 @@ fun StudyProgramScreen(
                                 onArticleChange = { id, text -> viewModel.updateChosenArticle(id, text) },
                                 onNotesChange = { id, text -> viewModel.updateNotes(id, text) },
                                 onOpenThemeEditor = { session -> sessionForThemeEdit = session },
+                                onOpenFunActivities = { session -> sessionForFunActivities = session },
                                 onOpenArticlePicker = { session -> sessionForArticlePicker = session },
                                 onCopyToPersonal = { session -> viewModel.copyToPersonalStudy(session) },
                                 onShareSession = { session ->
@@ -1043,6 +1048,7 @@ fun StudyProgramScreen(
                             onOpenAiGenerator = { showAiProgramGeneratorDialog = true },
                             onOpenSettings = onOpenFamilySettings,
                             onOpenThemeEditor = { sessionForThemeEdit = it },
+                            onOpenFunActivities = { sessionForFunActivities = it },
                             onToggleDone = { viewModel.toggleSessionDone(it) },
                             onOpenDirectUrl = { url, title ->
                                 inAppBrowserTarget = url to title
@@ -1113,6 +1119,7 @@ fun StudyProgramScreen(
                         onArticleChange = { id, text -> viewModel.updateChosenArticle(id, text) },
                         onNotesChange = { id, text -> viewModel.updateNotes(id, text) },
                         onOpenThemeEditor = { session -> sessionForThemeEdit = session },
+                        onOpenFunActivities = { session -> sessionForFunActivities = session },
                         onOpenArticlePicker = { session -> sessionForArticlePicker = session },
                         onCopyToPersonal = { session -> viewModel.copyToPersonalStudy(session) },
                         onShareSession = { session ->
@@ -1230,6 +1237,25 @@ fun StudyProgramScreen(
         )
     }
 
+    sessionForFunActivities?.let { target ->
+        FunActivitiesDialog(
+            session = target,
+            isFamily = isFamily,
+            childrenAges = if (isFamily) uiState.effectiveChildrenAges else emptyList(),
+            state = funActivitiesState,
+            onGenerate = { audience, extraPreference ->
+                viewModel.generateFunActivitiesForSession(target, audience, extraPreference)
+            },
+            onSaveActivityToSession = { activity ->
+                viewModel.saveFunActivityToSession(target, activity)
+            },
+            onDismiss = {
+                sessionForFunActivities = null
+                viewModel.clearFunActivitiesState()
+            }
+        )
+    }
+
     sessionForArticlePicker?.let { target ->
         JwOrgArticlesPickerDialog(
             articles = uiState.cachedJwArticles,
@@ -1272,6 +1298,7 @@ private fun MonthProgramCard(
     onArticleChange: (String, String) -> Unit,
     onNotesChange: (String, String) -> Unit,
     onOpenThemeEditor: (StudySessionEntity) -> Unit,
+    onOpenFunActivities: (StudySessionEntity) -> Unit = {},
     onOpenArticlePicker: (StudySessionEntity) -> Unit,
     onCopyToPersonal: (StudySessionEntity) -> Unit,
     onShareSession: (StudySessionEntity) -> Unit,
@@ -1371,6 +1398,7 @@ private fun MonthProgramCard(
                             onArticleChange = { text -> onArticleChange(session.id, text) },
                             onNotesChange = { text -> onNotesChange(session.id, text) },
                             onOpenThemeEditor = { onOpenThemeEditor(session) },
+                            onOpenFunActivities = { onOpenFunActivities(session) },
                             onOpenArticlePicker = { onOpenArticlePicker(session) },
                             onCopyToPersonal = { onCopyToPersonal(session) },
                             onShareSession = { onShareSession(session) },
@@ -1395,6 +1423,7 @@ private fun StudySessionRow(
     onArticleChange: (String) -> Unit,
     onNotesChange: (String) -> Unit,
     onOpenThemeEditor: () -> Unit,
+    onOpenFunActivities: () -> Unit = {},
     onOpenArticlePicker: () -> Unit,
     onCopyToPersonal: () -> Unit,
     onShareSession: () -> Unit,
@@ -1779,6 +1808,33 @@ private fun StudySessionRow(
                     )
                 }
 
+                if (session.theme.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = onOpenFunActivities,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .desktopPointerHover()
+                            .testTag("fun_activities_button_${session.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Extension,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = L("Activités ludiques", "Fun activities", "Actividades lúdicas"),
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
                 if (isFamily) {
                     OutlinedButton(
                         onClick = onCopyToPersonal,
@@ -1961,6 +2017,7 @@ private fun CurrentWeekAndAiSection(
     onOpenAiGenerator: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenThemeEditor: (StudySessionEntity) -> Unit,
+    onOpenFunActivities: (StudySessionEntity) -> Unit = {},
     onToggleDone: (StudySessionEntity) -> Unit,
     onOpenDirectUrl: (url: String, title: String) -> Unit
 ) {
@@ -2099,6 +2156,30 @@ private fun CurrentWeekAndAiSection(
                                 Text(link.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
+                        OutlinedButton(
+                            onClick = { onOpenFunActivities(currentWeekSession) },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .desktopPointerHover()
+                                .testTag("current_week_fun_activities_button_$profileType")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Extension,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = L("Activités ludiques", "Fun activities", "Actividades lúdicas"),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
                         TextButton(
                             onClick = { onOpenThemeEditor(currentWeekSession) },
                             modifier = Modifier.minimumInteractiveComponentSize()
@@ -2112,15 +2193,15 @@ private fun CurrentWeekAndAiSection(
                     Text(
                         text = if (isFamily) {
                             L(
-                                "Votre programme de Culte familial démarre sur cette semaine. Utilisez l'IA pour générer automatiquement la semaine, le mois ou l'année selon votre foyer.",
-                                "Your Family Worship starts on this week. Use AI to automatically generate a week, month, or full year for your household.",
-                                "Tu Adoración en familia inicia esta semana. Usa la IA para generar automáticamente la semana, el mes o el año."
+                                "Votre programme de Culte familial démarre sur cette semaine. Utilisez l'IA pour générer automatiquement 1 semaine, 1, 3 ou 6 mois, ou 1 an selon votre foyer.",
+                                "Your Family Worship starts on this week. Use AI to automatically generate 1 week, 1, 3, or 6 months, or 1 year for your household.",
+                                "Tu Adoración en familia inicia esta semana. Usa la IA para generar automáticamente 1 semana, 1, 3 o 6 meses, o 1 año."
                             )
                         } else {
                             L(
-                                "Votre Étude individuelle démarre sur cette semaine. Générez avec l'IA la semaine, le mois ou l'année selon vos besoins.",
-                                "Your Personal Study starts on this week. Use AI to generate a week, month, or year around your goals.",
-                                "Tu Estudio personal inicia esta semana. Genera con IA la semana, el mes o el año según tus objetivos."
+                                "Votre Étude individuelle démarre sur cette semaine. Générez avec l'IA 1 semaine, 1, 3 ou 6 mois, ou 1 an selon vos besoins.",
+                                "Your Personal Study starts on this week. Use AI to generate 1 week, 1, 3, or 6 months, or 1 year around your goals.",
+                                "Tu Estudio personal inicia esta semana. Genera con IA 1 semana, 1, 3 o 6 meses, o 1 año según tus objetivos."
                             )
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -2220,9 +2301,9 @@ private fun AiGeneratorQuickCard(
                 Column {
                     Text(
                         text = L(
-                            "Générer avec l'IA (Semaine · Mois · Année)",
-                            "Generate with AI (Week · Month · Year)",
-                            "Generar con IA (Semana · Mes · Año)"
+                            "Générer avec l'IA (1 sem. · 1, 3, 6 mois · 1 an)",
+                            "Generate with AI (1 wk · 1, 3, 6 mo · 1 yr)",
+                            "Generar con IA (1 sem. · 1, 3, 6 meses · 1 año)"
                         ),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold

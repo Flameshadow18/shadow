@@ -30,18 +30,24 @@ import org.json.JSONObject
 enum class AiProgramScope(val weeksCount: Int) {
     WEEK(1),
     MONTH(4),
+    THREE_MONTHS(13),
+    SIX_MONTHS(26),
     YEAR(52);
 
     fun localizedLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
-        WEEK -> txt("Cette semaine", "This week", "Esta semana", lang)
-        MONTH -> txt("Ce mois-ci (4 sem.)", "This month (4 wks)", "Este mes (4 sem.)", lang)
-        YEAR -> txt("Toute l'année (52 sem.)", "Full year (52 wks)", "Todo el año (52 sem.)", lang)
+        WEEK -> txt("1 semaine", "1 week", "1 semana", lang)
+        MONTH -> txt("1 mois (4 sem.)", "1 month (4 wks)", "1 mes (4 sem.)", lang)
+        THREE_MONTHS -> txt("3 mois (13 sem.)", "3 months (13 wks)", "3 meses (13 sem.)", lang)
+        SIX_MONTHS -> txt("6 mois (26 sem.)", "6 months (26 wks)", "6 meses (26 sem.)", lang)
+        YEAR -> txt("1 an (52 sem.)", "1 year (52 wks)", "1 año (52 sem.)", lang)
     }
 
     fun localizedShortLabel(lang: AppLanguage = LanguagePreferences.currentLanguage): String = when (this) {
-        WEEK -> txt("Semaine", "Week", "Semana", lang)
-        MONTH -> txt("Mois", "Month", "Mes", lang)
-        YEAR -> txt("Année", "Year", "Año", lang)
+        WEEK -> txt("1 semaine", "1 week", "1 semana", lang)
+        MONTH -> txt("1 mois", "1 month", "1 mes", lang)
+        THREE_MONTHS -> txt("3 mois", "3 months", "3 meses", lang)
+        SIX_MONTHS -> txt("6 mois", "6 months", "6 meses", lang)
+        YEAR -> txt("1 an", "1 year", "1 año", lang)
     }
 }
 
@@ -203,6 +209,11 @@ class AiProgramGeneratorService(
         val batchSpecs: List<Pair<Int, Int>> = when (scope) {
             AiProgramScope.WEEK -> listOf(0 to 1)
             AiProgramScope.MONTH -> listOf(0 to 4)
+            AiProgramScope.THREE_MONTHS -> listOf(0 to 13)
+            AiProgramScope.SIX_MONTHS -> listOf(
+                0 to 13,
+                13 to 13
+            )
             AiProgramScope.YEAR -> listOf(
                 0 to 13,
                 13 to 13,
@@ -318,8 +329,10 @@ class AiProgramGeneratorService(
             ""
         }
 
+        val edition = AiBibleStoryService.bibleEditionName(lang)
         return """
-            You are designing a genuine Christian Bible study program strictly anchored in jw.org and wol.jw.org scriptural teachings.
+            You are designing a genuine Christian Bible study program strictly anchored in official Jehovah's Witnesses publications on ${lang.jwBaseUrl}/ and ${lang.wolHomeUrl}.
+            Use EXCLUSIVELY the Bible translation "$edition" (nwtsty) for all Scripture citations, wording, and book names. Never cite other Bible translations or external non-JW sources.
             Language for ALL text fields (category, theme, references, materials, studyPlan): $langName.
             Program mode: ${if (isFamily) "Family Worship" else "Personal Study"}.
             $householdDesc
@@ -335,9 +348,9 @@ class AiProgramGeneratorService(
             1. `weekOffset`: integer ($startOffset .. ${startOffset + count - 1}).
             2. `category`: short category label (2-4 words in $langName).
             3. `theme`: clear, inspiring topic title (in $langName).
-            4. `references`: 2 to 4 relevant Bible scripture citations.
+            4. `references`: 2 to 4 relevant Bible scripture citations from "$edition" (nwtsty).
             5. `materials`: concise study references (articles, Bible accounts, videos, or publications on jw.org / WOL).
-            6. `studyPlan`: structured 3-step plan labeled ①, ②, ③ totaling ~$duration min (e.g., ① Read (15m) -> ② Discuss/Examine (25m) -> ③ Apply & Pray (20m)).
+            6. `studyPlan`: structured 3-step plan labeled ①, ②, ③ totaling ~$duration min (e.g., ① Read (15m) -> ② Discuss/Examine (25m) -> ③ Practical fun activity & Apply/Pray (20m)). In step ③ include a concrete, joyful hands-on activity to learn while having fun${if (isFamily && childrenAges.isNotEmpty()) ", specially adapted for children aged ${childrenAges.joinToString(", ")} y/o" else if (isFamily) ", adaptable for children if present" else ""}.
             7. `primaryUrl`: MUST be an https:// URL on jw.org or wol.jw.org in language `${lang.code}` (for example `${JwReferenceBooksCatalog.jwSearchUrl("...", lang)}` or a verified article URL above).
             8. `extraUrls`: 1 optional complementary https://www.jw.org or https://wol.jw.org URL.
         """.trimIndent()

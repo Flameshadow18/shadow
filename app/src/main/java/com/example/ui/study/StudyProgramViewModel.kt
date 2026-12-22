@@ -11,12 +11,15 @@ import com.example.data.local.StudyProgramSeedData
 import com.example.data.local.StudySessionEntity
 import com.example.data.local.StudyThemeIdea
 import com.example.data.local.UserSituationPreferences
+import com.example.data.remote.AiFunActivitiesService
+import com.example.data.remote.AiFunActivity
 import com.example.data.remote.AiProgramGeneratorService
 import com.example.data.remote.AiProgramScope
 import com.example.data.remote.CommunityThemeDoc
 import com.example.data.remote.FamilyHouseholdDoc
 import com.example.data.remote.FamilyProgramTailor
 import com.example.data.remote.FamilyType
+import com.example.data.remote.FunActivityAudience
 import com.example.data.remote.UserProfileDoc
 import com.example.data.repository.FamilyAndCommunityRepository
 import com.example.data.repository.StudyProgramRepository
@@ -35,6 +38,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -60,6 +64,14 @@ data class CommunityThemeDraft(
     val material: String,
     val category: String = "Thème personnalisé",
     val targetAudience: String = "all"
+)
+
+data class FunActivitiesUiState(
+    val sessionId: String? = null,
+    val isLoading: Boolean = false,
+    val audience: FunActivityAudience = FunActivityAudience.AUTO,
+    val activities: List<AiFunActivity> = emptyList(),
+    val errorMessage: String? = null
 )
 
 enum class QuickFamilyViewProfile(
@@ -144,7 +156,8 @@ open class BaseStudyProgramViewModel(
     val profileType: String,
     private val currentUid: String? = null,
     private val familyRepository: FamilyAndCommunityRepository? = null,
-    private val aiGeneratorService: AiProgramGeneratorService = AiProgramGeneratorService()
+    private val aiGeneratorService: AiProgramGeneratorService = AiProgramGeneratorService(),
+    private val aiFunActivitiesService: AiFunActivitiesService = AiFunActivitiesService()
 ) : ViewModel() {
 
     private val currentMonthIndex: Int
@@ -170,6 +183,8 @@ open class BaseStudyProgramViewModel(
     private val _pendingShareProposal = MutableStateFlow<CommunityThemeDraft?>(null)
     private val _selectedSuggestionFilter = MutableStateFlow<String?>(null)
     private val _quickFamilyViewOverride = MutableStateFlow<QuickFamilyViewProfile?>(null)
+    private val _funActivitiesState = MutableStateFlow(FunActivitiesUiState())
+    val funActivitiesState: StateFlow<FunActivitiesUiState> = _funActivitiesState.asStateFlow()
 
     private val userProfileFlow: Flow<UserProfileDoc?> = if (currentUid != null && familyRepository != null) {
         familyRepository.observeUserProfile(currentUid).catch { emit(null) }
@@ -631,9 +646,9 @@ open class BaseStudyProgramViewModel(
             _aiGenerationError.value = null
             _aiGenerationProgressFraction.value = 0.08f
             _aiGenerationProgressText.value = txt(
-                "Préparation de votre programme ${scope.localizedShortLabel(lang).lowercase()} avec l'IA…",
-                "Preparing your ${scope.localizedShortLabel(lang).lowercase()} schedule with AI…",
-                "Preparando tu programa de ${scope.localizedShortLabel(lang).lowercase()} con IA…",
+                "Préparation de votre programme (${scope.localizedShortLabel(lang)}) avec l'IA…",
+                "Preparing your ${scope.localizedShortLabel(lang)} schedule with AI…",
+                "Preparando tu programa (${scope.localizedShortLabel(lang)}) con IA…",
                 lang
             )
             try {
@@ -1142,6 +1157,83 @@ open class BaseStudyProgramViewModel(
 
     fun clearToast() {
         _toastMessage.value = null
+    }
+
+    fun generateFunActivitiesForSession(
+        session: StudySessionEntity,
+        audience: FunActivityAudience,
+        extraPreference: String
+    ) {
+        if (session.theme.isBlank()) return
+        val lang = LanguagePreferences.currentLanguage
+        val isFamily = profileType == StudyProgramSeedData.PROFILE_FAMILY
+        val childrenAges = if (isFamily) uiState.value.effectiveChildrenAges else emptyList()
+
+        _funActivitiesState.value = FunActivitiesUiState(
+            sessionId = session.id,
+            isLoading = true,
+            audience = audience,
+            activities = emptyList(),
+            errorMessage = null
+        )
+
+        viewModelScope.launch {
+            try {
+                val results = aiFunActivitiesService.suggestActivities(
+                    theme = session.theme,
+                    references = session.references,
+                    contextNotes = session.notes,
+                    audience = audience,
+                    childrenAges = childrenAges,
+                    isFamily = isFamily,
+                    extraPreference = extraPreference,
+                    lang = lang
+                )
+                _funActivitiesState.value = FunActivitiesUiState(
+                    sessionId = session.id,
+                    isLoading = false,
+                    audience = audience,
+                    activities = results,
+                    errorMessage = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _funActivitiesState.value = FunActivitiesUiState(
+                    sessionId = session.id,
+                    isLoading = false,
+                    audience = audience,
+                    activities = emptyList(),
+                    errorMessage = e.localizedMessage?.takeIf { it.isNotBlank() } ?: txt(
+                        "Impossible de générer les activités pour le moment. Vérifiez votre connexion puis réessayez.",
+                        "Unable to generate activities right now. Check your connection and try again.",
+                        "No se pudieron generar actividades en este momento. Comprueba tu conexión e inténtalo de nuevo.",
+                        lang
+                    )
+                )
+            }
+        }
+    }
+
+    fun saveFunActivityToSession(session: StudySessionEntity, activity: AiFunActivity) {
+        viewModelScope.launch {
+            val lang = LanguagePreferences.currentLanguage
+            val existingNotes = repository.getSessionById(session.id)?.notes ?: session.notes
+            val formatted = activity.formatForSessionNotes(lang)
+            val merged = if (existingNotes.isBlank()) formatted else "${existingNotes.trimEnd()}\n\n$formatted"
+            repository.updateNotes(session.id, merged)
+            syncSessionToCloud(session.id)
+            _toastMessage.value = txt(
+                "Activité ajoutée aux notes de la séance !",
+                "Activity added to session notes!",
+                "¡Actividad añadida a las notas de la sesión!",
+                lang
+            )
+        }
+    }
+
+    fun clearFunActivitiesState() {
+        _funActivitiesState.value = FunActivitiesUiState()
     }
 
     private data class FilterParams(

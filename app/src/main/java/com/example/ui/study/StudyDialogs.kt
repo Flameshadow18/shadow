@@ -313,9 +313,9 @@ fun ThemeEditorDialog(
                             ) {
                                 Text(
                                     text = L(
-                                        "Aucun thème pré-enregistré : utilisez l'onglet « Libre », l'Assistant jw.org ou le générateur IA (Semaine / Mois / Année) pour créer votre programme sur mesure.",
-                                        "No pre-bundled topics: use the \"Custom\" tab, the jw.org Assistant, or the AI generator (Week / Month / Year) to build your custom schedule.",
-                                        "Sin temas predefinidos: usa la pestaña «Libre», el Asistente jw.org o el generador IA (Semana / Mes / Año) para crear tu programa a medida."
+                                        "Aucun thème pré-enregistré : utilisez l'onglet « Libre », l'Assistant jw.org ou le générateur IA (1 sem. / 1, 3, 6 mois / 1 an) pour créer votre programme sur mesure.",
+                                        "No pre-bundled topics: use the \"Custom\" tab, the jw.org Assistant, or the AI generator (1 wk / 1, 3, 6 mo / 1 yr) to build your custom schedule.",
+                                        "Sin temas predefinidos: usa la pestaña «Libre», el Asistente jw.org o el generador IA (1 sem. / 1, 3, 6 meses / 1 año) para crear tu programa a medida."
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -2,17 +2,23 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Palette éditoriale chaleureuse (dégradé beige clair, contraste élevé & lisible)
-val BeigeGradientTop = Color(0xFFFDF9F3)
-val BeigeGradientMiddle = Color(0xFFF5E9D6)
-val BeigeGradientBottom = Color(0xFFECDEC6)
+// Palette claire épurée sur fond blanc (contraste élevé & lisible)
+val BeigeGradientTop = Color(0xFFFFFFFF)
+val BeigeGradientMiddle = Color(0xFFFFFFFF)
+val BeigeGradientBottom = Color(0xFFFFFFFF)
 
-val CreamBackground = Color(0xFFF6ECDC)
-val PureWhiteSurface = Color(0xFFFFFFFF) // Cartes et en-têtes très lisibles sur fond beige
-val WarmStoneContainer = Color(0xFFF2E6D5)
-val WarmStoneDivider = Color(0xFFD2BEA5)
+val CreamBackground = Color(0xFFFFFFFF)
+val PureWhiteSurface = Color(0xFFFFFFFF)
+val WarmStoneContainer = Color(0xFFF3F4F6)
+val WarmStoneDivider = Color(0xFFDADDE2)
 
-val SapphirePrimary = Color(0xFF933312) // Terracotta profonde (contraste > 7:1 sur blanc et > 5.8:1 sur beige)
+// Couleurs contrastées pour la coloration syllabique (mode dyslexie : bleu / rouge alternés)
+val DyslexiaSyllableBlue = Color(0xFF1D4ED8) // Bleu franc (contraste > 6.7:1 sur blanc)
+val DyslexiaSyllableRed = Color(0xFFC62828)  // Rouge franc (contraste > 5.6:1 sur blanc)
+val DyslexiaSyllableBlueDark = Color(0xFF7CB4FF)
+val DyslexiaSyllableRedDark = Color(0xFFFF8A80)
+
+val SapphirePrimary = Color(0xFF933312) // Terracotta profonde (contraste > 7:1 sur blanc)
 val SapphireLight = Color(0xFFB54B24)
 val SoftBlueBadgeBg = Color(0xFFFDE2D0) // Pêche / abricot doux
 val SoftBlueBadgeText = Color(0xFF471605) // Terre brûlée très foncée (contraste > 11:1)
