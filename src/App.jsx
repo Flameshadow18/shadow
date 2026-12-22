@@ -16,6 +16,15 @@ import {
   getSessionSundayDate,
   getSessionId
 } from './utils/programEngine.js';
+import {
+  loadAgendaPrefs,
+  buildAgendaSessions
+} from './utils/calendarUtils.js';
+import {
+  isGoogleCalendarConnected,
+  getCalendarSyncPrefs,
+  syncEventsToGoogleCalendar
+} from './services/googleCalendarService.js';
 import { WelcomeScreen } from './components/WelcomeScreen.jsx';
 import { Header } from './components/Header.jsx';
 import { ProgramTab } from './components/ProgramTab.jsx';
@@ -102,6 +111,32 @@ export function App() {
       localStorage.setItem(LANG_KEY, language);
     } catch (_) {}
   }, [language]);
+
+  // Synchronisation automatique Google Agenda (si activée et connectée)
+  useEffect(() => {
+    const syncPrefs = getCalendarSyncPrefs();
+    if (!syncPrefs.autoSync || !isGoogleCalendarConnected()) return;
+
+    const timer = setTimeout(() => {
+      const now = new Date();
+      const curM = Math.max(0, getMonthIndex(now.getUTCFullYear(), now.getUTCMonth()));
+      const events = buildAgendaSessions({
+        familyProfile: state.familyProfile,
+        personalProfile: state.personalProfile,
+        situationProfile,
+        prefs: loadAgendaPrefs(),
+        startMonthIndex: curM,
+        endMonthIndex: curM + 1,
+        includeFamily: true,
+        includePersonal: true
+      });
+      if (events.length > 0) {
+        syncEventsToGoogleCalendar(events).catch(() => {});
+      }
+    }, 3000);
+
+    return () => clearTimeout(timer);
+  }, [state.familyProfile, state.personalProfile, situationProfile]);
 
   useEffect(() => {
     const unsub = appState.subscribe((nextState) => {
