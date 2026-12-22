@@ -21,9 +21,11 @@ import { BibleStoryMode } from './BibleStoryMode.jsx';
 export function BibleTab({
   profileState,
   language = 'fr',
+  childrenAges = [],
   onToggleBibleReading,
   onUpdateBibleSettings,
-  onSaveStoryNote
+  onSaveStoryNote,
+  onOpenSettings
 }) {
   const [subView, setSubView] = useState('plan'); // 'plan' | 'stories'
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -131,7 +133,12 @@ export function BibleTab({
       </div>
 
       {subView === 'stories' ? (
-        <BibleStoryMode language={language} onSaveStoryNote={onSaveStoryNote} />
+        <BibleStoryMode
+          language={language}
+          childrenAges={childrenAges}
+          onSaveStoryNote={onSaveStoryNote}
+          onOpenSettings={onOpenSettings}
+        />
       ) : (
         <>
           {/* Hero Card */}

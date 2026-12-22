@@ -1,13 +1,13 @@
-const CACHE_NAME = 'culte-etude-store-v2';
+const CACHE_NAME = 'culte-etude-store-v3';
 const APP_SHELL_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/favicon.png',
-  '/icons/icon-150x150.png',
-  '/icons/icon-192x192.png',
-  '/icons/icon-512x512.png',
-  '/icons/icon-maskable-512x512.png'
+  '/shadow/',
+  '/shadow/index.html',
+  '/shadow/manifest.webmanifest',
+  '/shadow/favicon.png',
+  '/shadow/icons/icon-150x150.png',
+  '/shadow/icons/icon-192x192.png',
+  '/shadow/icons/icon-512x512.png',
+  '/shadow/icons/icon-maskable-512x512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -43,10 +43,10 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+          caches.open(CACHE_NAME).then((cache) => cache.put('/shadow/index.html', copy));
           return response;
         })
-        .catch(() => caches.match('/index.html'))
+        .catch(() => caches.match('/shadow/index.html'))
     );
     return;
   }

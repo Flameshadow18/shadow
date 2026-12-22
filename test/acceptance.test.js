@@ -187,7 +187,7 @@ test('Critère 9 : L\'application est prête pour le packaging Microsoft Store /
   assert.ok(manifest.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable'));
 
   const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
-  assert.ok(indexHtml.includes('href="/manifest.webmanifest"'), 'index.html doit référencer manifest.webmanifest');
+  assert.ok(indexHtml.includes('href="/shadow/manifest.webmanifest"'), 'index.html doit référencer manifest.webmanifest');
 
   const swContent = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
   assert.ok(swContent.includes("addEventListener('fetch'"), 'Le Service Worker doit gérer les requêtes hors ligne');

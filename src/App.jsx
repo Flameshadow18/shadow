@@ -10,6 +10,12 @@ import {
 } from 'lucide-react';
 
 import { appState } from './services/appStateService.js';
+import {
+  getMonthIndex,
+  getSessionDate,
+  getSessionSundayDate,
+  getSessionId
+} from './utils/programEngine.js';
 import { WelcomeScreen } from './components/WelcomeScreen.jsx';
 import { Header } from './components/Header.jsx';
 import { ProgramTab } from './components/ProgramTab.jsx';
@@ -153,12 +159,61 @@ export function App() {
   }, []);
 
   const handleSaveStoryNote = useCallback((story) => {
-    const noteText = `📖 Histoire biblique : ${story.title}${story.ref ? ` (${story.ref})` : ''}\nSource : jw.org / wol.jw.org · Traduction du monde nouveau (édition d’étude)\n\n${story.text}`;
+    const noteText = story.text?.includes('📖 Histoire biblique')
+      ? story.text
+      : `📖 Histoire biblique : ${story.title}${story.ref ? ` (${story.ref})` : ''}\nSource : jw.org / wol.jw.org · Traduction du monde nouveau (édition d’étude)\n\n${story.text}`;
     appState.addBankTheme(
       `Histoire : ${story.title}`,
       `${story.ref || 'Bible'} · jw.org / wol.jw.org · TMN étude`
     );
     appState.updateSessionNotes('0', noteText);
+  }, []);
+
+  const handleApplyGeneratedSessions = useCallback((sessions) => {
+    if (!Array.isArray(sessions) || sessions.length === 0) return;
+
+    const now = new Date();
+    const todayIso = now.toISOString().split('T')[0];
+    const startMonthIdx = Math.max(0, getMonthIndex(now.getUTCFullYear(), now.getUTCMonth()));
+    const startYear = now.getUTCFullYear();
+    const startMonth = now.getUTCMonth();
+
+    // Trouver la semaine en cours (1..4) comme point de départ
+    let startWeek = 1;
+    for (let w = 1; w <= 4; w++) {
+      const mon = getSessionDate(startYear, startMonth, w);
+      const sun = getSessionSundayDate(startYear, startMonth, w);
+      if (todayIso >= mon && todayIso <= sun) {
+        startWeek = w;
+        break;
+      }
+      if (mon > todayIso) {
+        startWeek = w;
+        break;
+      }
+    }
+
+    const baseLinearIdx = startMonthIdx * 4 + (startWeek - 1);
+
+    sessions.forEach((sess, idx) => {
+      const offset = Number.isInteger(sess.weekOffset) ? sess.weekOffset : idx;
+      const linearIdx = baseLinearIdx + Math.max(0, offset);
+      const mIdx = Math.floor(linearIdx / 4);
+      const week = (linearIdx % 4) + 1;
+      const sId = getSessionId(mIdx, week);
+
+      const refsParts = [sess.references, sess.materials].filter(Boolean);
+      appState.setSessionOverride(sId, sess.theme, refsParts.join(' · '));
+      if (sess.primaryUrl) {
+        appState.updateSessionResource(sId, sess.primaryUrl);
+      }
+      if (sess.studyPlan) {
+        appState.updateSessionNotes(
+          sId,
+          `[${sess.category || 'IA'}] ${sess.studyPlan}`
+        );
+      }
+    });
   }, []);
 
   const navItems = [
@@ -287,6 +342,9 @@ export function App() {
               onUpdateTheme={(idx, t, r) => appState.updateBankTheme(idx, t, r)}
               onDeleteTheme={(idx) => appState.deleteBankTheme(idx)}
               onResetThemes={() => appState.resetBankThemesToDefault()}
+              language={language}
+              onApplyGeneratedSessions={handleApplyGeneratedSessions}
+              onOpenSettings={() => setShowSettingsModal(true)}
             />
           )}
 
@@ -306,6 +364,9 @@ export function App() {
               onUpdateTheme={(idx, t, r) => appState.updateBankTheme(idx, t, r)}
               onDeleteTheme={(idx) => appState.deleteBankTheme(idx)}
               onResetThemes={() => appState.resetBankThemesToDefault()}
+              language={language}
+              onApplyGeneratedSessions={handleApplyGeneratedSessions}
+              onOpenSettings={() => setShowSettingsModal(true)}
             />
           )}
 
@@ -320,9 +381,11 @@ export function App() {
             <BibleTab
               profileState={state.activeProfile === 'personal' ? state.personalProfile : state.familyProfile}
               language={language}
+              childrenAges={situationProfile?.childrenAges || []}
               onToggleBibleReading={(k) => appState.toggleBibleReading(k)}
               onUpdateBibleSettings={(settings) => appState.updateBibleSettings(settings)}
               onSaveStoryNote={handleSaveStoryNote}
+              onOpenSettings={() => setShowSettingsModal(true)}
             />
           )}
 

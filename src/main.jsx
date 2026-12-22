@@ -19,7 +19,8 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     window.location.hostname === '127.0.0.1';
   if (isSecureContext) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch((err) => {
+      const baseUrl = import.meta.env.BASE_URL || '/shadow/';
+      navigator.serviceWorker.register(`${baseUrl}sw.js`, { scope: baseUrl }).catch((err) => {
         console.warn('Service worker registration skipped:', err);
       });
     });

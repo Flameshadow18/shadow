@@ -14,7 +14,8 @@ import {
   Users,
   User,
   Sparkles,
-  Clock
+  Clock,
+  Gamepad2
 } from 'lucide-react';
 
 import {
@@ -33,6 +34,8 @@ import {
 
 import { ThemeEditorModal } from './ThemeEditorModal.jsx';
 import { ThemesTab } from './ThemesTab.jsx';
+import { AiProgramModal } from './AiProgramModal.jsx';
+import { AiActivitiesModal } from './AiActivitiesModal.jsx';
 import { formatFamilyCodeDisplay } from '../services/firebaseService.js';
 
 const HORIZON_OPTIONS = [
@@ -57,7 +60,10 @@ export function ProgramTab({
   onAddTheme,
   onUpdateTheme,
   onDeleteTheme,
-  onResetThemes
+  onResetThemes,
+  language = 'fr',
+  onApplyGeneratedSessions,
+  onOpenSettings
 }) {
   const [subView, setSubView] = useState('schedule'); // 'schedule' | 'themes'
   const [horizon, setHorizon] = useState('3m');
@@ -69,6 +75,8 @@ export function ProgramTab({
   });
 
   const [editingSession, setEditingSession] = useState(null);
+  const [showAiProgramModal, setShowAiProgramModal] = useState(false);
+  const [activitySession, setActivitySession] = useState(null);
   const [showShareHelp, setShowShareHelp] = useState(false);
   const [copiedCodeToast, setCopiedCodeToast] = useState(false);
   const [copiedSessionIds, setCopiedSessionIds] = useState({});
@@ -180,14 +188,24 @@ export function ProgramTab({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowPastMonths((prev) => !prev)}
-            className="btn btn-secondary btn-sm"
-          >
-            {showPastMonths ? <EyeOff size={14} /> : <Eye size={14} />}
-            <span>{showPastMonths ? 'Masquer passés' : 'Voir passés'}</span>
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={() => setShowAiProgramModal(true)}
+              className="btn btn-primary btn-sm"
+            >
+              <Sparkles size={14} />
+              <span>Générer avec l’IA</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPastMonths((prev) => !prev)}
+              className="btn btn-secondary btn-sm"
+            >
+              {showPastMonths ? <EyeOff size={14} /> : <Eye size={14} />}
+              <span>{showPastMonths ? 'Masquer passés' : 'Voir passés'}</span>
+            </button>
+          </div>
         </div>
 
         <div className="progress-bar-bg" style={{ marginTop: '12px' }}>
@@ -232,6 +250,9 @@ export function ProgramTab({
           onDeleteTheme={onDeleteTheme}
           onResetThemes={onResetThemes}
           onCopyToPersonal={onCopyToPersonal}
+          language={language}
+          childrenAges={situationProfile?.childrenAges || []}
+          onOpenSettings={onOpenSettings}
         />
       ) : (
         <>
@@ -453,6 +474,19 @@ export function ProgramTab({
                             </a>
                             <button
                               type="button"
+                              onClick={() => setActivitySession({
+                                id: sId,
+                                theme: displayTheme,
+                                references: displayRefs,
+                                notes: note
+                              })}
+                              className="btn btn-tonal btn-sm"
+                            >
+                              <Gamepad2 size={14} />
+                              <span>Activités ludiques (IA)</span>
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => setEditingSession({ ...rawSess, id: sId, theme: displayTheme, references: displayRefs })}
                               className="btn btn-secondary btn-sm"
                             >
@@ -520,6 +554,40 @@ export function ProgramTab({
           currentOverride={profileState?.ov?.[editingSession.id]}
           onSave={(t, r) => onSetOverride(editingSession.id, t, r)}
           onResetOriginal={() => onResetOverride(editingSession.id)}
+        />
+      )}
+
+      <AiProgramModal
+        isOpen={showAiProgramModal}
+        onClose={() => setShowAiProgramModal(false)}
+        activeProfile={activeProfile}
+        situationProfile={situationProfile}
+        language={language}
+        onOpenSettings={onOpenSettings}
+        onApplySessions={(generated) => {
+          onApplyGeneratedSessions?.(generated);
+          setOpenMonthIndices((prev) => new Set([...prev, safeCurMonthIndex]));
+        }}
+      />
+
+      {activitySession && (
+        <AiActivitiesModal
+          isOpen={Boolean(activitySession)}
+          onClose={() => setActivitySession(null)}
+          theme={activitySession.theme}
+          references={activitySession.references}
+          contextNotes={activitySession.notes}
+          isFamily={isFamily}
+          childrenAges={situationProfile?.childrenAges || []}
+          language={language}
+          onOpenSettings={onOpenSettings}
+          onSaveToNotes={(text) => {
+            const existing = (profileState?.notes?.[activitySession.id] || '').trim();
+            onUpdateNotes(
+              activitySession.id,
+              existing ? `${existing}\n\n${text}` : text
+            );
+          }}
         />
       )}
     </div>

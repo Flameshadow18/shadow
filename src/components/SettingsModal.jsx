@@ -13,9 +13,19 @@ import {
   Globe,
   Plus,
   LogOut,
-  LogIn
+  LogIn,
+  Sparkles,
+  Eye,
+  EyeOff,
+  Trash2,
+  Check
 } from 'lucide-react';
 import { formatFamilyCodeDisplay } from '../services/firebaseService.js';
+import {
+  getStoredGeminiKey,
+  hasUserLocalKey,
+  saveGeminiKey
+} from '../services/aiService.js';
 
 export function SettingsModal({
   isOpen,
@@ -38,6 +48,10 @@ export function SettingsModal({
   const [joinMsg, setJoinMsg] = useState({ type: '', text: '' });
   const [copied, setCopied] = useState(false);
   const [childAgeInput, setChildAgeInput] = useState('');
+  const [aiKeyInput, setAiKeyInput] = useState(() => getStoredGeminiKey());
+  const [showAiKey, setShowAiKey] = useState(false);
+  const [aiKeyStatus, setAiKeyStatus] = useState('');
+  const [aiConfigured, setAiConfigured] = useState(() => Boolean(getStoredGeminiKey()));
 
   if (!isOpen) return null;
 
@@ -266,7 +280,81 @@ export function SettingsModal({
           )}
         </div>
 
-        {/* 4. Compte & Confidentialité */}
+        {/* 4. Intelligence Artificielle (Gemini — Web) */}
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Sparkles size={18} style={{ color: 'var(--color-primary)' }} />
+              <h4 style={{ fontSize: '0.96rem', fontWeight: 800 }}>Intelligence Artificielle (Gemini — Web)</h4>
+            </div>
+            <span className={`badge ${aiConfigured ? 'badge-green' : 'badge-amber'}`}>
+              {aiConfigured ? 'Configurée' : 'Non configurée'}
+            </span>
+          </div>
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '10px', lineHeight: 1.45 }}>
+            Active le générateur de programme, les activités ludiques et les histoires bibliques adaptées sur la version web. Votre clé reste stockée uniquement dans ce navigateur et n’est jamais envoyée à nos fichiers. (Sur Android, Firebase AI Logic est utilisé automatiquement.)
+          </p>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ position: 'relative', flex: '1 1 200px', display: 'flex', alignItems: 'center' }}>
+              <input
+                type={showAiKey ? 'text' : 'password'}
+                className="form-input"
+                style={{ paddingRight: '40px' }}
+                placeholder="AIza..."
+                value={aiKeyInput}
+                onChange={(e) => {
+                  setAiKeyInput(e.target.value);
+                  setAiKeyStatus('');
+                }}
+                aria-label="Clé API Gemini"
+              />
+              <button
+                type="button"
+                className="touch-target btn-icon"
+                onClick={() => setShowAiKey((v) => !v)}
+                aria-label={showAiKey ? 'Masquer la clé' : 'Afficher la clé'}
+                style={{ position: 'absolute', right: '2px', width: '36px', height: '36px' }}
+              >
+                {showAiKey ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                saveGeminiKey(aiKeyInput);
+                const nextConfigured = Boolean(getStoredGeminiKey());
+                setAiConfigured(nextConfigured);
+                setAiKeyStatus(nextConfigured ? 'Clé enregistrée localement.' : 'Clé effacée.');
+              }}
+            >
+              <Check size={14} />
+              <span>Enregistrer</span>
+            </button>
+            {(hasUserLocalKey() || aiKeyInput) && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  saveGeminiKey('');
+                  setAiKeyInput('');
+                  setAiConfigured(Boolean(getStoredGeminiKey()));
+                  setAiKeyStatus('Clé locale supprimée.');
+                }}
+              >
+                <Trash2 size={14} />
+                <span>Effacer</span>
+              </button>
+            )}
+          </div>
+          {aiKeyStatus && (
+            <p style={{ fontSize: '0.78rem', marginTop: '6px', color: 'var(--color-primary)', fontWeight: 700 }}>
+              {aiKeyStatus}
+            </p>
+          )}
+        </div>
+
+        {/* 5. Compte & Confidentialité */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
             {currentUser && currentUser.uid !== 'local_user' ? (

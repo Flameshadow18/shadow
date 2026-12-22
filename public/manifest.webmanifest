@@ -1,10 +1,10 @@
 {
-  "id": "/?source=pwa",
+  "id": "/shadow/",
   "name": "Culte et Étude",
   "short_name": "Culte & Étude",
   "description": "Application d'organisation du culte familial, de l'étude personnelle et du plan de lecture de la Bible en 364 groupes.",
-  "start_url": "/?source=msstore",
-  "scope": "/",
+  "start_url": "/shadow/",
+  "scope": "/shadow/",
   "display": "standalone",
   "display_override": [
     "window-controls-overlay",
@@ -30,31 +30,31 @@
   },
   "icons": [
     {
-      "src": "/icons/icon-44x44.png",
+      "src": "/shadow/icons/icon-44x44.png",
       "sizes": "44x44",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-150x150.png",
+      "src": "/shadow/icons/icon-150x150.png",
       "sizes": "150x150",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-192x192.png",
+      "src": "/shadow/icons/icon-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512x512.png",
+      "src": "/shadow/icons/icon-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-512x512.png",
+      "src": "/shadow/icons/icon-maskable-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -65,10 +65,10 @@
       "name": "Culte familial",
       "short_name": "Famille",
       "description": "Ouvrir le programme de culte familial partagé",
-      "url": "/?profile=family",
+      "url": "/shadow/?profile=family",
       "icons": [
         {
-          "src": "/icons/icon-192x192.png",
+          "src": "/shadow/icons/icon-192x192.png",
           "sizes": "192x192",
           "type": "image/png"
         }
@@ -78,10 +78,10 @@
       "name": "Étude personnelle",
       "short_name": "Personnel",
       "description": "Ouvrir votre espace d'étude personnelle privé",
-      "url": "/?profile=personal",
+      "url": "/shadow/?profile=personal",
       "icons": [
         {
-          "src": "/icons/icon-192x192.png",
+          "src": "/shadow/icons/icon-192x192.png",
           "sizes": "192x192",
           "type": "image/png"
         }

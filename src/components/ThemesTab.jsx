@@ -8,8 +8,10 @@ import {
   ArrowRight,
   AlertTriangle,
   X,
-  Sparkles
+  Sparkles,
+  Gamepad2
 } from 'lucide-react';
+import { AiActivitiesModal } from './AiActivitiesModal.jsx';
 
 export function ThemesTab({
   embedded = false,
@@ -19,7 +21,10 @@ export function ThemesTab({
   onUpdateTheme,
   onDeleteTheme,
   onResetThemes,
-  onCopyToPersonal
+  onCopyToPersonal,
+  language = 'fr',
+  childrenAges = [],
+  onOpenSettings
 }) {
   const [isAdding, setIsAdding] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -31,6 +36,7 @@ export function ThemesTab({
 
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [copiedMap, setCopiedMap] = useState({});
+  const [activityTheme, setActivityTheme] = useState(null);
 
   const handleAddSubmit = (e) => {
     e.preventDefault();
@@ -247,8 +253,18 @@ export function ThemesTab({
                 </div>
               </div>
 
-              {activeProfile === 'family' && (
-                <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '8px', display: 'flex', justifyContent: 'flex-end' }}>
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'space-between', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  onClick={() => setActivityTheme(item)}
+                  className="btn btn-tonal btn-sm"
+                  style={{ fontSize: '0.775rem' }}
+                >
+                  <Gamepad2 size={14} />
+                  <span>Activités ludiques (IA)</span>
+                </button>
+
+                {activeProfile === 'family' && (
                   <button
                     type="button"
                     onClick={() => handleCopy(idx, item)}
@@ -260,8 +276,8 @@ export function ThemesTab({
                       {copyStatus === 'added' ? 'Ajouté ✓' : copyStatus === 'already' ? 'Déjà présent dans mon étude' : 'Vers mon étude personnelle'}
                     </span>
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           );
         })}
@@ -314,6 +330,26 @@ export function ThemesTab({
             </div>
           </div>
         </div>
+      )}
+
+      {activityTheme && (
+        <AiActivitiesModal
+          isOpen={Boolean(activityTheme)}
+          onClose={() => setActivityTheme(null)}
+          theme={activityTheme.t}
+          references={activityTheme.r || ''}
+          isFamily={activeProfile === 'family'}
+          childrenAges={childrenAges}
+          language={language}
+          onOpenSettings={onOpenSettings}
+          onSaveToNotes={(text) => {
+            onUpdateTheme(
+              themes.indexOf(activityTheme),
+              activityTheme.t,
+              [activityTheme.r, text].filter(Boolean).join('\n\n')
+            );
+          }}
+        />
       )}
     </div>
   );
