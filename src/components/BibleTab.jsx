@@ -7,7 +7,8 @@ import {
   AlertCircle,
   Filter,
   Sparkles,
-  ExternalLink
+  ExternalLink,
+  Sun
 } from 'lucide-react';
 
 import { BIBLE_SECTIONS } from '../data/bibleReadingData.js';
@@ -17,11 +18,13 @@ import {
   formatDateFr
 } from '../utils/programEngine.js';
 import { BibleStoryMode } from './BibleStoryMode.jsx';
+import { DailyTextMode } from './DailyTextMode.jsx';
 
 export function BibleTab({
   profileState,
   language = 'fr',
   childrenAges = [],
+  situationProfile = null,
   onToggleBibleReading,
   onUpdateBibleSettings,
   onSaveStoryNote,
@@ -108,7 +111,7 @@ export function BibleTab({
 
   return (
     <div className="page-content">
-      {/* Segmented switcher: Plan de lecture | Mode Histoires bibliques */}
+      {/* Segmented switcher: Plan de lecture | Texte du jour | Histoires bibliques */}
       <div className="segmented-tabs" role="tablist">
         <button
           type="button"
@@ -118,7 +121,17 @@ export function BibleTab({
           onClick={() => setSubView('plan')}
         >
           <BookOpen size={16} />
-          <span>Plan de lecture (364)</span>
+          <span>Plan (364)</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subView === 'daily'}
+          className={`segmented-tab ${subView === 'daily' ? 'active' : ''}`}
+          onClick={() => setSubView('daily')}
+        >
+          <Sun size={16} />
+          <span>Texte du jour</span>
         </button>
         <button
           type="button"
@@ -128,11 +141,17 @@ export function BibleTab({
           onClick={() => setSubView('stories')}
         >
           <Sparkles size={16} />
-          <span>Histoires bibliques</span>
+          <span>Histoires</span>
         </button>
       </div>
 
-      {subView === 'stories' ? (
+      {subView === 'daily' ? (
+        <DailyTextMode
+          language={language}
+          situationProfile={situationProfile}
+          onOpenSettings={onOpenSettings}
+        />
+      ) : subView === 'stories' ? (
         <BibleStoryMode
           language={language}
           childrenAges={childrenAges}

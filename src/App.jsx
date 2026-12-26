@@ -417,6 +417,7 @@ export function App() {
               profileState={state.activeProfile === 'personal' ? state.personalProfile : state.familyProfile}
               language={language}
               childrenAges={situationProfile?.childrenAges || []}
+              situationProfile={situationProfile}
               onToggleBibleReading={(k) => appState.toggleBibleReading(k)}
               onUpdateBibleSettings={(settings) => appState.updateBibleSettings(settings)}
               onSaveStoryNote={handleSaveStoryNote}

@@ -119,6 +119,7 @@ import com.example.ui.theme.warmScreenBackgroundBrush
 fun BibleReadingScreen(
     viewModel: BibleReadingViewModel,
     childrenAges: List<Int> = emptyList(),
+    userProfile: com.example.data.remote.UserProfileDoc? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -135,10 +136,14 @@ fun BibleReadingScreen(
     var itemToEditNote by remember { mutableStateOf<BibleReadingItem?>(null) }
     var showCalendarView by rememberSaveable { mutableStateOf(false) }
     var showStoryMode by rememberSaveable { mutableStateOf(false) }
+    var showDailyTextMode by rememberSaveable { mutableStateOf(false) }
     var calendarTargetDateIso by rememberSaveable { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = showCalendarView && !showStoryMode) {
+    BackHandler(enabled = showCalendarView && !showStoryMode && !showDailyTextMode) {
         showCalendarView = false
+    }
+    BackHandler(enabled = showDailyTextMode) {
+        showDailyTextMode = false
     }
     val isStoryReaderOpen = storyModeState.isAdaptingStory ||
         storyModeState.adaptedStory != null ||
@@ -357,9 +362,10 @@ fun BibleReadingScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilterChip(
-                        selected = !showCalendarView && !showStoryMode,
+                        selected = !showCalendarView && !showStoryMode && !showDailyTextMode,
                         onClick = {
                             showStoryMode = false
+                            showDailyTextMode = false
                             showCalendarView = false
                         },
                         label = {
@@ -382,9 +388,37 @@ fun BibleReadingScreen(
                     )
 
                     FilterChip(
-                        selected = showCalendarView && !showStoryMode,
+                        selected = showDailyTextMode,
+                        onClick = {
+                            showDailyTextMode = true
+                            showStoryMode = false
+                            showCalendarView = false
+                            showBibleControls = false
+                        },
+                        label = {
+                            Text(
+                                L("Texte du jour", "Daily Text", "Texto diario"),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.AutoStories,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .desktopPointerHover()
+                            .testTag("bible_mode_daily_text_chip")
+                    )
+
+                    FilterChip(
+                        selected = showCalendarView && !showStoryMode && !showDailyTextMode,
                         onClick = {
                             showStoryMode = false
+                            showDailyTextMode = false
                             showCalendarView = true
                         },
                         label = {
@@ -410,6 +444,7 @@ fun BibleReadingScreen(
                         selected = showStoryMode,
                         onClick = {
                             showStoryMode = true
+                            showDailyTextMode = false
                             showCalendarView = false
                             showBibleControls = false
                         },
@@ -726,7 +761,23 @@ fun BibleReadingScreen(
         }
         }
 
-        if (showStoryMode) {
+        if (showDailyTextMode) {
+            DailyTextModeView(
+                userProfile = userProfile,
+                childrenAges = childrenAges,
+                onOpenUrl = { url, title -> inAppBrowserTarget = url to title },
+                onOpenStudyBible = {
+                    val url = BibleLocalization.bibleRootUrl(appLanguage)
+                    val label = txt(
+                        "La Bible. Traduction du monde nouveau (édition d’étude)",
+                        "New World Translation (Study Edition)",
+                        "Traducción del Nuevo Mundo (edición de estudio)",
+                        appLanguage
+                    )
+                    inAppBrowserTarget = url to label
+                }
+            )
+        } else if (showStoryMode) {
             BibleStoryModeView(
                 state = storyModeState,
                 childrenAges = childrenAges,

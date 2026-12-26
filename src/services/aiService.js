@@ -656,3 +656,95 @@ export function formatActivitiesForNotes(theme, activities) {
   });
   return lines.join('\n').trim();
 }
+
+const DAILY_TEXT_REFLECTION_SCHEMA = {
+  type: 'object',
+  properties: {
+    keyPhrase: { type: 'string' },
+    memoryTip: { type: 'string' },
+    morningQuestion: { type: 'string' },
+    middayQuestion: { type: 'string' },
+    eveningQuestion: { type: 'string' },
+    reflectionQuestions: { type: 'array', items: { type: 'string' } },
+    practicalAction: { type: 'string' },
+    adaptedForProfile: { type: 'string' },
+    sourceNote: { type: 'string' }
+  },
+  required: [
+    'keyPhrase',
+    'memoryTip',
+    'morningQuestion',
+    'middayQuestion',
+    'eveningQuestion',
+    'reflectionQuestions',
+    'practicalAction'
+  ]
+};
+
+export function parseDailyTextReflectionsJson(rawText, lang = 'fr', fallbackProfileLabel = '') {
+  const parsed = typeof rawText === 'string' ? extractJsonObject(rawText) : rawText;
+  const questions = Array.isArray(parsed?.reflectionQuestions)
+    ? parsed.reflectionQuestions.map((q) => String(q || '').trim()).filter(Boolean)
+    : [];
+  const keyPhrase = String(parsed?.keyPhrase || '').trim();
+  const morningQuestion = String(parsed?.morningQuestion || '').trim();
+  if (!keyPhrase && questions.length === 0 && !morningQuestion) {
+    throw new Error('Aucune question de réflexion générée.');
+  }
+
+  return {
+    keyPhrase,
+    memoryTip: String(parsed?.memoryTip || '').trim(),
+    morningQuestion,
+    middayQuestion: String(parsed?.middayQuestion || '').trim(),
+    eveningQuestion: String(parsed?.eveningQuestion || '').trim(),
+    reflectionQuestions: questions.slice(0, 5),
+    practicalAction: String(parsed?.practicalAction || '').trim(),
+    adaptedForProfile: String(parsed?.adaptedForProfile || fallbackProfileLabel || '').trim(),
+    sourceNote: String(parsed?.sourceNote || `jw.org / wol.jw.org · ${bibleEditionName(lang)}`).trim()
+  };
+}
+
+export async function generateDailyTextReflections({
+  dateLabel = '',
+  scripture,
+  reference = '',
+  comment = '',
+  profileContext = null,
+  language = 'fr'
+}) {
+  const cleanScripture = String(scripture || '').trim();
+  if (!cleanScripture) {
+    throw new Error('Saisissez d’abord le verset du jour.');
+  }
+  const urls = JW_BASE_URLS[language] || JW_BASE_URLS.fr;
+  const profileSummary = profileContext?.summaryLabel || '';
+  const profileBlock = profileContext?.promptInstructions
+    ? [
+        'USER PROFILE ADAPTATION (MANDATORY):',
+        profileSummary ? `Profile label: ${profileSummary}` : '',
+        profileContext.promptInstructions
+      ].filter(Boolean).join('\n')
+    : '';
+
+  const prompt = [
+    `Help a Jehovah's Witness memorize and meditate on the Daily Text throughout the day.`,
+    dateLabel ? `Date: ${dateLabel}` : '',
+    `Scripture: "${cleanScripture}"`,
+    reference ? `Reference: ${reference}` : '',
+    comment ? `Commentary:\n${comment.slice(0, 1800)}` : '',
+    profileBlock,
+    `Strictly ground all reflection ideas in official Jehovah's Witnesses publications on ${urls.site} and ${urls.wolHome}.`,
+    `Use exclusively "${bibleEditionName(language)}" and God's personal name "${divineName(language)}".`,
+    `Provide: keyPhrase (max 10 words anchor phrase tailored to this profile), memoryTip (practical memorization tip tailored to this profile), morningQuestion, middayQuestion, eveningQuestion, reflectionQuestions (3-4 open-ended questions tailored to this profile), practicalAction (1 concrete step for today tailored to this profile), adaptedForProfile ("${profileSummary}"), and sourceNote.`
+  ].filter(Boolean).join('\n\n');
+
+  const rawText = await callGeminiStructured({
+    prompt,
+    systemInstruction: strictJwSystemInstruction(language),
+    responseSchema: DAILY_TEXT_REFLECTION_SCHEMA
+  });
+
+  return parseDailyTextReflectionsJson(rawText, language, profileSummary);
+}
+
