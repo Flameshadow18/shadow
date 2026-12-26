@@ -334,7 +334,7 @@ class DailyTextService(
 
         internal fun splitScriptureAndReference(fullThemeLine: String): Pair<String, String> {
             val trimmed = fullThemeLine.trim()
-            val parenMatch = Regex("""^(.*)\(([^()]{2,45})\)\s*$""").find(trimmed)
+            val parenMatch = Regex("""^(.*)\(([^()]{2,45})\)[.,;:\s]*$""").find(trimmed)
             return if (parenMatch != null) {
                 val verse = parenMatch.groupValues[1].trim().trimEnd('.').trim()
                 val ref = parenMatch.groupValues[2].trim()

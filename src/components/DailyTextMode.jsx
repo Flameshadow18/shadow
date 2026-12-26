@@ -18,7 +18,9 @@ import {
   Moon,
   Volume2,
   Square,
-  Accessibility
+  Accessibility,
+  RefreshCw,
+  ClipboardPaste
 } from 'lucide-react';
 import {
   SCRIPTURE_MASK_MODES,
@@ -27,6 +29,9 @@ import {
   todayIso,
   shiftDateIso,
   buildWolDailyTextUrl,
+  splitScriptureAndReference,
+  parsePastedDailyText,
+  fetchDailyTextWeb,
   maskScriptureText,
   loadDailyTextEntry,
   saveDailyTextEntry,
@@ -65,7 +70,10 @@ export function DailyTextMode({ language = 'fr', situationProfile = null, onOpen
   const [checkIns, setCheckIns] = useState(() => loadDailyTextCheckIns(today));
   const [note, setNote] = useState(() => loadDailyTextNote(today));
 
-  const [editing, setEditing] = useState(() => !loadDailyTextEntry(today, language));
+  const [editing, setEditing] = useState(false);
+  const [loadingEntry, setLoadingEntry] = useState(false);
+  const [entryError, setEntryError] = useState('');
+  const [quickPaste, setQuickPaste] = useState('');
   const [draftScripture, setDraftScripture] = useState('');
   const [draftRef, setDraftRef] = useState('');
   const [draftComment, setDraftComment] = useState('');
@@ -78,12 +86,43 @@ export function DailyTextMode({ language = 'fr', situationProfile = null, onOpen
   const [needsConfig, setNeedsConfig] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
 
+  const loadEntryFromWeb = async (dateIso, isCancelled = () => false) => {
+    setLoadingEntry(true);
+    setEntryError('');
+    try {
+      const result = await fetchDailyTextWeb(dateIso, language);
+      if (isCancelled()) return;
+      if (result.ok && result.entry) {
+        setEntry(result.entry);
+        saveDailyTextEntry(result.entry, language);
+        setDraftScripture(result.entry.scripture || '');
+        setDraftRef(result.entry.reference || '');
+        setDraftComment(result.entry.comment || '');
+        setEditing(false);
+        setEntryError('');
+      } else {
+        setEntryError(result.error || 'Impossible de récupérer le texte du jour automatiquement.');
+      }
+    } catch (_) {
+      if (!isCancelled()) {
+        setEntryError('Impossible de récupérer le texte du jour automatiquement.');
+      }
+    } finally {
+      if (!isCancelled()) {
+        setLoadingEntry(false);
+      }
+    }
+  };
+
   useEffect(() => {
+    let cancelled = false;
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
     setIsSpeaking(false);
     setAiError('');
+    setEntryError('');
+    setQuickPaste('');
     setSavedToast(false);
 
     const loaded = loadDailyTextEntry(selectedDate, language);
@@ -91,10 +130,20 @@ export function DailyTextMode({ language = 'fr', situationProfile = null, onOpen
     setDraftScripture(loaded?.scripture || '');
     setDraftRef(loaded?.reference || '');
     setDraftComment(loaded?.comment || '');
-    setEditing(!loaded);
+    setEditing(false);
 
     setCheckIns(loadDailyTextCheckIns(selectedDate));
     setNote(loadDailyTextNote(selectedDate));
+
+    if (!loaded) {
+      loadEntryFromWeb(selectedDate, () => cancelled);
+    } else {
+      setLoadingEntry(false);
+    }
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedDate, language]);
 
   useEffect(() => {
@@ -118,20 +167,72 @@ export function DailyTextMode({ language = 'fr', situationProfile = null, onOpen
     [entry?.scripture, maskMode]
   );
 
+  const applyPastedText = (rawText) => {
+    const parsed = parsePastedDailyText(rawText, selectedDate, language);
+    if (!parsed || !parsed.scripture) {
+      setEntryError('Aucun verset détecté dans le texte collé.');
+      return false;
+    }
+    setEntry(parsed);
+    saveDailyTextEntry(parsed, language);
+    setDraftScripture(parsed.scripture);
+    setDraftRef(parsed.reference);
+    setDraftComment(parsed.comment);
+    setQuickPaste('');
+    setEntryError('');
+    setEditing(false);
+    return true;
+  };
+
+  const handlePasteFromClipboard = async () => {
+    setEntryError('');
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
+      setEditing(true);
+      setEntryError('Collage automatique non disponible : collez le texte dans le champ ci-dessous.');
+      return;
+    }
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text || !text.trim()) {
+        setEditing(true);
+        setEntryError('Le presse-papiers est vide. Copiez le texte du jour sur wol.jw.org puis réessayez.');
+        return;
+      }
+      applyPastedText(text);
+    } catch (_) {
+      setEditing(true);
+      setEntryError('Autorisez le presse-papiers ou collez directement le texte dans la zone ci-dessous.');
+    }
+  };
+
   const handleSaveEntry = (e) => {
     e.preventDefault();
-    const clean = draftScripture.trim();
-    if (!clean) return;
+    const rawVerse = draftScripture.trim();
+    if (!rawVerse && quickPaste.trim()) {
+      applyPastedText(quickPaste);
+      return;
+    }
+    if (!rawVerse) return;
+    let finalScripture = rawVerse;
+    let finalRef = draftRef.trim();
+    if (!finalRef) {
+      const split = splitScriptureAndReference(rawVerse);
+      if (split.reference) {
+        finalScripture = split.scripture;
+        finalRef = split.reference;
+      }
+    }
     const saved = {
       dateIso: selectedDate,
       dateLabel: formatDateFr(selectedDate),
-      scripture: clean,
-      reference: draftRef.trim(),
+      scripture: finalScripture,
+      reference: finalRef,
       comment: draftComment.trim(),
       sourceUrl: wolUrl
     };
     setEntry(saved);
     saveDailyTextEntry(saved, language);
+    setEntryError('');
     setEditing(false);
   };
 
@@ -253,11 +354,55 @@ export function DailyTextMode({ language = 'fr', situationProfile = null, onOpen
             </a>
           </div>
 
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing((v) => !v)}>
-            <Edit3 size={14} />
-            <span>{entry ? (editing ? 'Fermer' : 'Modifier') : 'Coller le texte'}</span>
-          </button>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={loadingEntry}
+              onClick={() => loadEntryFromWeb(selectedDate)}
+              title="Recharger depuis wol.jw.org"
+            >
+              {loadingEntry ? <Loader2 size={14} className="spin-icon" /> : <RefreshCw size={14} />}
+              <span>Actualiser</span>
+            </button>
+
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing((v) => !v)}>
+              <Edit3 size={14} />
+              <span>{entry ? (editing ? 'Fermer' : 'Modifier') : 'Saisir / Coller'}</span>
+            </button>
+          </div>
         </div>
+
+        {loadingEntry && !entry && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', padding: '22px 12px', color: 'var(--text-muted)' }}>
+            <Loader2 size={18} className="spin-icon" />
+            <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>Chargement du texte du jour depuis wol.jw.org…</span>
+          </div>
+        )}
+
+        {!loadingEntry && !entry && !editing && (
+          <div className="card card-subtle" style={{ marginBottom: 0 }}>
+            {entryError && (
+              <p style={{ fontSize: '0.84rem', color: 'var(--text-main)', marginBottom: '12px', lineHeight: 1.5 }}>
+                {entryError}
+              </p>
+            )}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={handlePasteFromClipboard}>
+                <ClipboardPaste size={15} />
+                <span>Coller en 1 clic</span>
+              </button>
+              <a href={wolUrl} target="_blank" rel="noopener noreferrer" className="btn btn-tonal btn-sm">
+                <ExternalLink size={14} />
+                <span>Ouvrir wol.jw.org</span>
+              </a>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing(true)}>
+                <Edit3 size={14} />
+                <span>Saisie manuelle</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {entry && !editing && (
           <>
@@ -325,30 +470,65 @@ export function DailyTextMode({ language = 'fr', situationProfile = null, onOpen
 
         {editing && (
           <form onSubmit={handleSaveEntry}>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '10px', lineHeight: 1.45 }}>
-              Sur navigateur, l’accès direct à wol.jw.org est bloqué par la sécurité du navigateur : ouvrez le texte du jour via le bouton ci-dessus puis collez-le ici pour le mémoriser toute la journée.
-            </p>
+            {entryError && (
+              <p style={{ fontSize: '0.82rem', color: 'var(--error-accent)', marginBottom: '10px', lineHeight: 1.45 }}>
+                {entryError}
+              </p>
+            )}
+
             <div className="form-group">
-              <label className="form-label" htmlFor="dt-scripture">Verset du jour (TMN édition d’étude) *</label>
+              <label className="form-label" htmlFor="dt-quick-paste">
+                Collage rapide (tout le bloc copié depuis wol.jw.org)
+              </label>
+              <textarea
+                id="dt-quick-paste"
+                className="form-textarea"
+                rows={3}
+                value={quickPaste}
+                onChange={(e) => setQuickPaste(e.target.value)}
+                onPaste={(e) => {
+                  const text = e.clipboardData?.getData('text') || '';
+                  if (text.trim().length > 15) {
+                    e.preventDefault();
+                    applyPastedText(text);
+                  }
+                }}
+                placeholder="Collez ici la date, le verset, la référence et le commentaire d’un seul coup…"
+              />
+              {quickPaste.trim() && (
+                <button
+                  type="button"
+                  className="btn btn-tonal btn-sm"
+                  style={{ marginTop: '6px' }}
+                  onClick={() => applyPastedText(quickPaste)}
+                >
+                  <ClipboardPaste size={14} />
+                  <span>Analyser et afficher le texte du jour</span>
+                </button>
+              )}
+            </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="dt-scripture">Ou verset du jour (TMN édition d’étude) *</label>
               <textarea
                 id="dt-scripture"
                 className="form-textarea"
                 rows={2}
-                required
+                required={!quickPaste.trim()}
                 value={draftScripture}
                 onChange={(e) => setDraftScripture(e.target.value)}
-                placeholder="Ex. : Jéhovah est mon berger. Je ne manquerai de rien."
+                placeholder="Ex. : Cherchez d’abord le Royaume (Mat. 6:33)."
               />
             </div>
             <div className="form-group">
-              <label className="form-label" htmlFor="dt-ref">Référence biblique</label>
+              <label className="form-label" htmlFor="dt-ref">Référence biblique (auto-détectée si entre parenthèses)</label>
               <input
                 id="dt-ref"
                 type="text"
                 className="form-input"
                 value={draftRef}
                 onChange={(e) => setDraftRef(e.target.value)}
-                placeholder="Ex. : Ps 23:1"
+                placeholder="Ex. : Mat. 6:33"
               />
             </div>
             <div className="form-group">
@@ -362,10 +542,16 @@ export function DailyTextMode({ language = 'fr', situationProfile = null, onOpen
                 placeholder="Collez le commentaire officiel de wol.jw.org…"
               />
             </div>
-            <button type="submit" className="btn btn-primary btn-sm">
-              <Check size={15} />
-              <span>Enregistrer le texte du jour</span>
-            </button>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              <button type="submit" className="btn btn-primary btn-sm">
+                <Check size={15} />
+                <span>Enregistrer le texte du jour</span>
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handlePasteFromClipboard}>
+                <ClipboardPaste size={14} />
+                <span>Coller depuis le presse-papiers</span>
+              </button>
+            </div>
           </form>
         )}
       </div>

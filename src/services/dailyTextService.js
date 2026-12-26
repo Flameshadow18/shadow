@@ -124,7 +124,11 @@ export function buildDailyTextProfileContext({
 }
 
 export function todayIso() {
-  return new Date().toISOString().split('T')[0];
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 export function shiftDateIso(dateIso, deltaDays) {
@@ -133,29 +137,188 @@ export function shiftDateIso(dateIso, deltaDays) {
   return dt.toISOString().split('T')[0];
 }
 
-export function buildWolDailyTextUrl(dateIso = todayIso(), lang = 'fr') {
+export function buildWolDailyTextPath(dateIso = todayIso(), lang = 'fr') {
   const parts = String(dateIso || '').trim().split('-');
   const y = parseInt(parts[0], 10);
   const m = parseInt(parts[1], 10);
   const d = parseInt(parts[2], 10);
   if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
-    if (lang === 'en') return 'https://wol.jw.org/en/wol/h/r1/lp-e';
-    if (lang === 'es') return 'https://wol.jw.org/es/wol/h/r4/lp-s';
-    return 'https://wol.jw.org/fr/wol/h/r30/lp-f';
+    if (lang === 'en') return '/en/wol/h/r1/lp-e';
+    if (lang === 'es') return '/es/wol/h/r4/lp-s';
+    return '/fr/wol/h/r30/lp-f';
   }
-  if (lang === 'en') return `https://wol.jw.org/en/wol/dt/r1/lp-e/${y}/${m}/${d}`;
-  if (lang === 'es') return `https://wol.jw.org/es/wol/dt/r4/lp-s/${y}/${m}/${d}`;
-  return `https://wol.jw.org/fr/wol/dt/r30/lp-f/${y}/${m}/${d}`;
+  if (lang === 'en') return `/en/wol/dt/r1/lp-e/${y}/${m}/${d}`;
+  if (lang === 'es') return `/es/wol/dt/r4/lp-s/${y}/${m}/${d}`;
+  return `/fr/wol/dt/r30/lp-f/${y}/${m}/${d}`;
+}
+
+export function buildWolDailyTextUrl(dateIso = todayIso(), lang = 'fr') {
+  return `https://wol.jw.org${buildWolDailyTextPath(dateIso, lang)}`;
 }
 
 export function splitScriptureAndReference(rawLine) {
   const trimmed = String(rawLine || '').trim();
-  const match = trimmed.match(/^(.*)\(([^()]{2,45})\)\s*$/);
+  const match = trimmed.match(/^(.*)\(([^()]{2,45})\)[.,;:\s]*$/);
   if (!match) return { scripture: trimmed, reference: '' };
   const verse = match[1].trim().replace(/\.+$/, '').trim();
   return {
     scripture: verse || trimmed,
     reference: match[2].trim()
+  };
+}
+
+function cleanHtmlText(raw) {
+  return String(raw || '')
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/gi, "'")
+    .replace(/&rsquo;/g, '’')
+    .replace(/&lsquo;/g, '‘')
+    .replace(/&ldquo;/g, '“')
+    .replace(/&rdquo;/g, '”')
+    .replace(/&laquo;/g, '«')
+    .replace(/&raquo;/g, '»')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#160;/g, ' ')
+    .replace(/&#(\d+);/g, (_, code) => {
+      const n = parseInt(code, 10);
+      return Number.isFinite(n) ? String.fromCharCode(n) : '';
+    })
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Parse le HTML officiel de wol.jw.org (page texte du jour) pour extraire la date,
+ * le verset thème, la référence biblique et le commentaire.
+ */
+export function parseDailyTextHtml(html, dateIso = todayIso(), sourceUrl = '') {
+  const source = String(html || '');
+  if (!source.trim()) return null;
+
+  const themeMatch = source.match(/<p[^>]*class=["'][^"']*themeScrp[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+  if (!themeMatch) return null;
+
+  const cleanTheme = cleanHtmlText(themeMatch[1]);
+  if (cleanTheme.length < 8) return null;
+
+  const { scripture, reference } = splitScriptureAndReference(cleanTheme);
+
+  const headerDateMatch =
+    source.match(/<header[^>]*>[\s\S]*?<h2[^>]*>([\s\S]*?)<\/h2>[\s\S]*?<\/header>/i) ||
+    source.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
+  const dateLabel = headerDateMatch ? cleanHtmlText(headerDateMatch[1]) || dateIso : dateIso;
+
+  const bodyMatch = source.match(/<div[^>]*class=["'][^"']*bodyTxt[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+  let comment = '';
+  if (bodyMatch) {
+    const paragraphs = [];
+    const pRegex = /<p[^>]*>([\s\S]*?)<\/p>/gi;
+    let m;
+    while ((m = pRegex.exec(bodyMatch[1])) !== null) {
+      const text = cleanHtmlText(m[1]);
+      if (text && text !== cleanTheme) paragraphs.push(text);
+    }
+    comment = paragraphs.join('\n\n').trim();
+  }
+
+  return {
+    dateIso,
+    dateLabel,
+    scripture: scripture || cleanTheme,
+    reference,
+    comment,
+    sourceUrl: sourceUrl || buildWolDailyTextUrl(dateIso),
+    isFromOfficialWol: true
+  };
+}
+
+/**
+ * Extrait intelligemment le verset, la référence et le commentaire depuis un
+ * copier-coller brut provenant de wol.jw.org.
+ */
+export function parsePastedDailyText(rawText, dateIso = todayIso(), lang = 'fr') {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return null;
+
+  let startIdx = 0;
+  // Ignorer la ligne d'en-tête de date si la ligne suivante contient le verset entre parenthèses
+  const firstLooksLikeDate =
+    lines.length >= 2 &&
+    lines[0].length <= 45 &&
+    !/\(.*\)/.test(lines[0]) &&
+    /(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday|lunes|martes|miércoles|jueves|viernes|sábado|domingo|\d{1,2}\s+[a-zéûîà]+)/i.test(lines[0]);
+  if (firstLooksLikeDate) startIdx = 1;
+
+  const firstContentLine = lines[startIdx] || lines[0];
+  const { scripture, reference } = splitScriptureAndReference(firstContentLine);
+  const commentLines = lines.slice(startIdx + 1);
+  return {
+    dateIso,
+    dateLabel: firstLooksLikeDate ? lines[0] : dateIso,
+    scripture: scripture || firstContentLine,
+    reference,
+    comment: commentLines.join('\n\n').trim(),
+    sourceUrl: buildWolDailyTextUrl(dateIso, lang),
+    isFromOfficialWol: false
+  };
+}
+
+async function fetchWithTimeout(url, timeoutMs = 6000) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      signal: controller?.signal,
+      headers: { Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' }
+    });
+    if (!res.ok) return null;
+    return await res.text();
+  } catch (_) {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Tente de récupérer le texte du jour officiel depuis wol.jw.org :
+ * 1. Via /wol-proxy (Vite dev/preview ou reverse proxy local, sans CORS)
+ * 2. Directement depuis wol.jw.org (si le conteneur/WebView autorise le cross-origin)
+ * 3. Via allorigins.win en dernier recours (hébergement statique type GitHub Pages)
+ */
+export async function fetchDailyTextWeb(dateIso = todayIso(), lang = 'fr') {
+  const dtPath = buildWolDailyTextPath(dateIso, lang);
+  const officialUrl = `https://wol.jw.org${dtPath}`;
+  const candidates = [
+    { fetchUrl: `/wol-proxy${dtPath}`, sourceUrl: officialUrl, timeout: 6000 },
+    { fetchUrl: officialUrl, sourceUrl: officialUrl, timeout: 5000 },
+    { fetchUrl: `https://api.allorigins.win/raw?url=${encodeURIComponent(officialUrl)}`, sourceUrl: officialUrl, timeout: 5500 }
+  ];
+
+  for (const cand of candidates) {
+    const html = await fetchWithTimeout(cand.fetchUrl, cand.timeout);
+    if (!html) continue;
+    const parsed = parseDailyTextHtml(html, dateIso, cand.sourceUrl);
+    if (parsed) {
+      return { ok: true, entry: parsed };
+    }
+  }
+
+  return {
+    ok: false,
+    error: 'Chargement automatique impossible sur ce navigateur (restriction CORS de wol.jw.org). Ouvrez wol.jw.org puis utilisez « Coller en 1 clic ».'
   };
 }
 

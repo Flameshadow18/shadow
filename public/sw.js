@@ -33,8 +33,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) {
-    // Ne jamais mettre en cache les requêtes Firebase / Google APIs externes
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/wol-proxy/')) {
+    // Ne jamais mettre en cache les requêtes Firebase / Google APIs externes / proxy wol.jw.org
     return;
   }
 
